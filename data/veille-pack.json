@@ -1,7 +1,7 @@
 {
   "app": "TechKevin2026",
-  "version": 1794825211234,
-  "date": "2026-11-16T10:33:31.234Z",
+  "version": 1796156395351,
+  "date": "2026-12-01T20:19:55.351Z",
   "items": [
     {
       "type": "tsb",
@@ -127,7 +127,7 @@
       "fix": "Owners are advised to only charge their vehicles to a maximum of 80% batterie capacité until the réparation has been completed. The solution is currently under development. Interim letters, notifying owners of the sécurité risk, are expected to be mailed November 27, 2026. Additional letters will be sent once the solution is available. Owners may contact Volkswagen client entretien at 1-800-893-5298. Volkswagen's number for this rappel is 93EX. véhicule Identification Numbers (VINs) involved in this rappel became searchable on NHTSA.gov on October 6, 2026.",
       "src": "NHTSA",
       "ref": "26V630000",
-      "date": "01/10/2026",
+      "date": "30/09/2026",
       "dtcs": [],
       "sev": 3
     },
@@ -332,10 +332,26 @@
       "y1": 2026,
       "comp": "BACK OVER PREVENTION:logiciel",
       "risk": "An obstructed rearview caméra image can reduce the driver's view behind the véhicule, increasing the risk of a collision.",
-      "fix": "Rivian has released an over-the-air (OTA) mise à jour logicielle, gratuit. propriétaire notification letters are expected to be mailed November 9, 2026. Owners may contact Rivian client entretien at 1-888-748-4261. Rivian's number for this rappel is FSAM-1866. véhicule Identification Numbers (VINs) involved in this rappel will be searchable on NHTSA.gov on November 9, 2026.",
+      "fix": "Rivian has released an over-the-air (OTA) mise à jour logicielle, gratuit. propriétaire notification letters were mailed October 30, 2026. Owners may contact Rivian client entretien at 1-888-748-4261. Rivian's number for this rappel is FSAM-1866. véhicule Identification Numbers (VINs) involved in this rappel will be searchable on NHTSA.gov on November 9, 2026.",
       "src": "NHTSA",
       "ref": "26V597000",
       "date": "16/09/2026",
+      "dtcs": [],
+      "sev": 3
+    },
+    {
+      "id": "NHTSA-26V761000",
+      "type": "recall",
+      "brand": "Rivian",
+      "model": "R1s",
+      "y0": 2026,
+      "y1": 2026,
+      "comp": "EQUIPMENT:OTHER:LABELS",
+      "risk": "The pneumatiques may be improperly inflated and/or the wrong size replacement pneumatique may be installed after referencing the incorrect information, increasing the risk of a collision.",
+      "fix": "Rivian will remplacer the pneumatique placard and/or certification labels, gratuit. propriétaire notification letters are expected to be mailed January 18, 2027. Owners may contact Rivian client entretien at 1-888-748-4261. Rivian's number for this rappel is FSAM-1900. véhicule Identification Numbers (VINs) involved in this rappel will be searchable on NHTSA.gov on January 18, 2027.",
+      "src": "NHTSA",
+      "ref": "26V761000",
+      "date": "19/11/2026",
       "dtcs": [],
       "sev": 3
     }
