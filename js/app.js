@@ -25,10 +25,11 @@ function saveBlob(name,blob){
   setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},600);
 }
 var TIER_COLOR={100:"#12e3b2",85:"#9dff3d",80:"#31d0ff",70:"#31d0ff",60:"#ffb020",45:"#a06bff",30:"#7ba7bf"};
+var FUELS=["Essence","Diesel","Hybride","PHEV","Électrique","GPL"];
 
 var App={
   sel:{brand:"",model:"",year:"",fam:"",hp:""},
-  filt:{q:"",sev:[],kind:"",organs:[],sort:"pert",done:false,region:"",tier:""},
+  filt:{q:"",sev:[],kind:"",organs:[],sort:"pert",done:false,region:"",tier:"",fuel:""},
   use:{km:15000,sev:"normale",clim:"tempere"},
   page:0,view:"bench",adminTab:"lots",plan:null,notes:{},deferred:null,poll:null,busy:false,
   selIds:[],undoStack:[],views:[],notesVer:0,_cache:{key:"",val:null},_qTimer:null,
@@ -200,8 +201,9 @@ var App={
   },
 
   ctx:function(){
+    var e=this.engines()[0];
     return {brand:this.sel.brand||"",model:this.sel.model||"",year:this.sel.year||"",
-      fam:this.sel.fam||"",hp:this.sel.hp||""};
+      fam:this.sel.fam||"",hp:this.sel.hp||"",fuel:this.sel.fam&&e?e.fuel:(this.filt.fuel||"")};
   },
   engines:function(){
     var s=this.sel;
@@ -216,18 +218,21 @@ var App={
     var m=s.model?DATA.MODELS.find(function(x){return x.id===s.model;}):null;
     var e=this.engines()[0];
     return [
-      {k:"brand",n:"Marque",v:b?b.name:"",ok:!!s.brand},
-      {k:"model",n:"Modèle",v:m?m.name:"",ok:!!s.model},
-      {k:"year",n:"Millésime",v:s.year||"",ok:!!s.year},
-      {k:"fam",n:"Motorisation",v:e?e.label+" · "+(e.ev?e.disp+" kWh":e.disp+" cm³"):"",ok:!!s.fam},
-      {k:"hp",n:"Puissance",v:s.hp?s.hp+" ch"+(e?" / "+e.kw+" kW":""):"",ok:!!s.hp}
+      {n:"Marque",v:b?b.name:"",ok:!!s.brand},
+      {n:"Modèle",v:m?m.name:"",ok:!!s.model},
+      {n:"Millésime",v:s.year||"",ok:!!s.year},
+      {n:"Motorisation",v:e&&s.fam?e.label+" · "+(e.ev?e.disp+" kWh":e.disp+" cm³"):"",ok:!!s.fam},
+      {n:"Puissance",v:s.hp?s.hp+" ch"+(e?" / "+e.kw+" kW":""):"",ok:!!s.hp}
     ];
   },
   invalidate:function(){this._cache={key:"",val:null};},
   currentCards:function(){
     var key=JSON.stringify([this.sel,this.filt,Engine.stats().total,this.notesVer]);
     if(this._cache.key===key)return this._cache.val;
-    var c=Engine.correlate(this.engines(),this.ctx()),f=this.filt,notes=this.notes;
+    var ctx=this.ctx();
+    var c=this.sel.brand?Engine.correlate(this.engines(),ctx):Engine.correlate([],ctx);
+    if(!this.sel.brand&&this.filt.fuel)c=Engine.fuelFilter(c,this.filt.fuel);
+    var f=this.filt,notes=this.notes;
     if(f.q)c=Engine.search(c,f.q);
     if(f.tier)c=c.filter(function(x){
       var t=x._m?x._m.tier:45;
@@ -250,8 +255,8 @@ var App={
   selectedCards:function(){var ids=this.selIds;return Engine.cards().filter(function(c){return ids.indexOf(c.id)>=0;});},
 
   corrPanel:function(cards){
-    var ax=this.axes(),f=Engine.facets(cards),self=this;
-    var locked=ax.filter(function(a){return a.ok;}).length;
+    var ax=this.axes(),f=Engine.facets(cards),self=this,locked=ax.filter(function(a){return a.ok;}).length;
+    var e=this.engines()[0];
     var chips=ax.map(function(a){
       return '<span class="tag" style="border-color:'+(a.ok?"#12e3b2":"var(--line2)")+';color:'+(a.ok?"#12e3b2":"var(--mut)")+'">'+
       (a.ok?"✓":"○")+' '+a.n+(a.v?" · "+esc(a.v):"")+'</span>';
@@ -265,19 +270,24 @@ var App={
       '<div class="bar" style="height:6px;margin-top:.15rem"><i style="width:'+pct+'%;background:'+TIER_COLOR[t[0]]+'"></i></div></div>';
     }).join("");
     var precision=[["","Toutes précisions"],["exact","Moteur / code"],["family","Famille"],["model","Modèle"],["brand","Marque"],["rule","Technologie"]];
+    var fuels=Object.keys(f.fuel).sort(function(a,b){return f.fuel[b]-f.fuel[a];}).map(function(k){
+      return '<span class="tag g">'+esc(k)+' · '+nf(f.fuel[k])+'</span>';}).join("");
     return '<div class="card"><div class="row"><h2>🎯 Corrélation à 5 axes</h2><div class="sp"></div>'+
       '<span class="pill '+(locked===5?"on":"")+'">'+locked+'/5 axes verrouillés</span>'+
+      (e&&this.sel.fam?'<span class="pill on">⚡ '+esc(e.fuel)+'</span>':'')+
       '<span class="pill">'+nf(cards.length)+' fiche(s)</span></div>'+
       '<div class="row" style="margin-top:.5rem">'+chips+'</div>'+
       '<p class="mut" style="margin-top:.5rem">'+(locked===5?
-        "Corrélation complète : seules les fiches compatibles avec ce millésime, cette famille moteur et cette puissance exacte sont retenues, classées par précision.":
-        "Verrouillez les 5 axes pour restreindre aux fiches du moteur exact et de la puissance exacte. Les niveaux inférieurs restent affichés avec leur justification.")+'</p>'+
+        "Corrélation complète : seules les fiches compatibles avec ce millésime, cette famille moteur, cette puissance exacte et cette énergie sont retenues, classées par précision.":
+        (this.sel.brand?"Marque verrouillée : la corrélation moteur est active. Complétez les axes restants pour isoler le moteur exact et sa puissance.":
+        "Exploration de toute la base. Choisissez une marque pour activer la corrélation moteur, ou filtrez par énergie pour éliminer les organes incompatibles."))+'</p>'+
+      (fuels?'<div class="row" style="margin-top:.4rem">'+fuels+'</div>':'')+
       (cards.length?bars:'<p class="mut" style="margin-top:.5rem">Aucune fiche sur ce périmètre.</p>')+
       '<div class="row" style="margin-top:.7rem"><span class="mut">Précision</span>'+
       precision.map(function(p){
         return '<button class="btn sm '+(self.filt.tier===p[0]?"":"ghost")+'" data-a="tier" data-t="'+p[0]+'">'+p[1]+'</button>';
       }).join("")+'</div>'+
-      (f.exact||f.family?'<p class="mut" style="margin-top:.5rem">'+nf(f.exact)+' fiche(s) moteur/code exact · '+nf(f.family)+' famille moteur · '+nf(f.model)+' modèle · '+nf(f.brand)+' marque · '+nf(f.rule)+' technologie</p>':'')+
+      (f.exact||f.family?'<p class="mut" style="margin-top:.5rem">'+nf(f.exact)+' moteur/code exact · '+nf(f.family)+' famille · '+nf(f.model)+' modèle · '+nf(f.brand)+' marque · '+nf(f.rule)+' technologie</p>':'')+
       '</div>';
   },
 
@@ -299,8 +309,14 @@ var App={
   },
   kindSelect:function(){
     var f=this.filt;
-    return '<select id="f-kind" style="max-width:190px"><option value="">Toutes natures</option>'+
+    return '<select id="f-kind" style="max-width:180px"><option value="">Toutes natures</option>'+
     Object.keys(CONFIG.KIND).map(function(k){return '<option value="'+k+'" '+(f.kind===k?"selected":"")+'>'+CONFIG.KIND[k]+'</option>';}).join("")+'</select>';
+  },
+  fuelSelect:function(){
+    var e=this.engines()[0],locked=!!this.sel.fam&&!!e,val=locked?e.fuel:this.filt.fuel;
+    return '<select id="f-fuel" style="max-width:170px" '+(locked?"disabled":"")+' aria-label="Filtrer par énergie">'+
+    '<option value="">Toutes énergies</option>'+
+    FUELS.map(function(f){return '<option value="'+f+'" '+(val===f?"selected":"")+'>'+f+'</option>';}).join("")+'</select>';
   },
 
   viewsBlock:function(){
@@ -331,7 +347,7 @@ var App={
       return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+' · '+n+'</span>';}).join("");
     return '<div class="card hero"><div class="row"><h1>🎛 Banc de diagnostic expert</h1><div class="sp"></div>'+
     '<span class="pill">'+nf(Engine.stats().total)+' fiches · '+nf(DATA.ENGINES.length)+' motorisations</span></div>'+
-    '<p class="mut">Corrélation stricte marque → modèle → millésime → motorisation → puissance. Chaque fiche retenue indique son niveau de précision et la justification du lien.</p>'+
+    '<p class="mut">Corrélation stricte marque → modèle → millésime → motorisation → puissance, avec étanchéité énergétique : aucun organe thermique sur un véhicule électrique, aucune haute tension sur un thermique pur.</p>'+
     '<div class="row" style="margin-top:.6rem">'+regs+'</div>'+
     '<div class="grid g5" style="margin-top:.9rem">'+
     '<div><label>1 · Marque</label><select id="s-brand"><option value="">Toutes les marques</option>'+
@@ -357,7 +373,7 @@ var App={
     '<div class="card"><div class="row"><h2>🔎 Recherche & filtres</h2><div class="sp"></div>'+
     '<span class="pill">'+nf(cards.length)+' résultat(s)'+(crit?" · "+crit+" critique(s)":"")+'</span></div>'+
     '<div class="row" style="margin-top:.5rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="Symptôme, organe, DTC (P0016), année (2021), puissance (130ch), code moteur…" style="flex:1;min-width:240px" autocomplete="off">'+
-    this.kindSelect()+this.sortSelect()+'</div>'+this.filtersBlock()+'</div>'+
+    this.fuelSelect()+this.kindSelect()+this.sortSelect()+'</div>'+this.filtersBlock()+'</div>'+
     this.viewsBlock()+this.seaDock()+
     (this.ready()?this.careSummary():"")+
     '<div id="list">'+this.cardList(cards)+'</div>';
@@ -399,9 +415,10 @@ var App={
   },
 
   cardList:function(cards){
-    if(!cards.length)return '<div class="card empty"><div class="ico">🔍</div><p>Aucune fiche pour cette combinaison de 5 axes.<br>Retirez le filtre de précision, élargissez le millésime ou lancez un lot de 20 000 fiches.</p>'+
+    if(!cards.length)return '<div class="card empty"><div class="ico">🔍</div><p>Aucune fiche pour cette combinaison d\'axes et d\'énergie.<br>Retirez le filtre de précision ou d\'énergie, élargissez le millésime, ou lancez un lot de 20 000 fiches.</p>'+
       '<div class="row" style="justify-content:center;margin-top:.7rem">'+
       (this.filt.tier?'<button class="btn ghost" data-a="tier" data-t="">Toutes précisions</button>':'')+
+      (this.filt.fuel?'<button class="btn ghost" data-a="fuel-clear">Toutes énergies</button>':'')+
       (admin()?'<button class="btn" data-a="batch">⚡ Générer 20 000 fiches</button>':'')+'</div>'+this.bulkBar()+'</div>';
     var page=cards.slice(this.page*CONFIG.PAGE,(this.page+1)*CONFIG.PAGE),pages=Math.ceil(cards.length/CONFIG.PAGE);
     var allSel=page.length&&page.every(function(c){return App.selIds.indexOf(c.id)>=0;});
@@ -430,6 +447,7 @@ var App={
     (m?'<span class="tag" style="border-color:'+tc+';color:'+tc+'">'+esc(m.label)+'</span>':'')+
     '<span class="tag">'+c.y0+'–'+c.y1+'</span>'+
     (c.hpRange?'<span class="tag a">'+c.hpRange[0]+'–'+c.hpRange[1]+' ch</span>':'')+
+    ((c.fuels&&c.fuels.length&&c.fuels.length<4)?'<span class="tag g">'+esc(c.fuels.join("/"))+'</span>':(c.fuel?'<span class="tag g">'+esc(c.fuel)+'</span>':''))+
     (done?'<span class="tag g">Traitée</span>':'')+
     (c.cost?'<span class="tag a">'+nf(c.cost)+' €</span>':'')+
     (c.hours?'<span class="tag">'+hm(c.hours)+'</span>':'')+'</div>'+
@@ -476,6 +494,7 @@ var App={
     '<div class="card stat"><b>'+(c.dtc||[]).length+'</b><span>DTC liés</span></div></div>'+
     '<div class="card"><h3>📦 Pièces à prévoir</h3><p style="font-size:.88rem;margin-top:.3rem">'+esc(c.parts||"Selon diagnostic")+'</p>'+
     (c.hpRange?'<p class="mut" style="margin-top:.3rem">Plage de puissance documentée : '+c.hpRange[0]+'–'+c.hpRange[1]+' ch'+(c.prod?' · production '+c.prod[0]+'–'+c.prod[1]:'')+'</p>':'')+
+    ((c.fuels&&c.fuels.length)?'<p class="mut">Énergies concernées : '+esc(c.fuels.join(" · "))+'</p>':'')+
     '<p class="mut" style="margin-top:.4rem">Source : '+esc(c.src)+' · Confirmer l\'éligibilité au VIN avant intervention.</p></div>'+
     '<div class="row" style="margin-top:.6rem">'+
     (admin()?'<button class="btn '+(done?"ghost":"ok")+'" data-a="done" data-id="'+esc(c.id)+'">'+(done?"↩ Rouvrir":"✓ Marquer traitée")+'</button>':'')+
@@ -489,7 +508,7 @@ var App={
       var el=e.target.closest("[data-a]");if(!el)return;
       var a=el.getAttribute("data-a");
       if(a==="close")close();
-      else if(a==="done"){self.toggleDone(el.getAttribute("data-id"));close();self.refreshList();}
+      else if(a==="done"){self.toggleDone(el.getAttribute("data-id"));close();self.repaint();}
       else if(a==="copy-card"){copy(IO.cardText(c)).then(function(ok){toast(ok?"📋 Fiche copiée":"Copie indisponible",ok?"ok":"bad");});}
       else if(a==="pdf-card"){IO.cardPDF(c);toast("📄 PDF généré","ok");}
       else if(a==="dtc"){close();nav("#/dtc/"+el.getAttribute("data-code"));}
@@ -522,7 +541,7 @@ var App={
     '<div class="card stat" style="margin:0"><b>'+nf(p.total)+' €</b><span>Total 200 000 km</span></div>'+
     '<div class="card stat" style="margin:0"><b>'+Math.round(p.mins/60)+' h</b><span>Atelier cumulé</span></div>'+
     '<div class="card stat" style="margin:0"><b>'+p.schedule.length+'</b><span>Échéances</span></div></div>'+
-    '<p class="mut" style="margin-top:.5rem">'+esc(e.label)+' '+e.hp+' ch · '+esc(e.dist)+' · '+esc(e.tech)+
+    '<p class="mut" style="margin-top:.5rem">'+esc(e.label)+' '+e.hp+' ch · '+esc(e.fuel)+' · '+esc(e.dist)+' · '+esc(e.tech)+
     (p.revs.length?' · '+p.revs.length+' intervalle(s) révisé(s) documenté(s)':'')+'</p></div>';
   },
 
@@ -581,17 +600,18 @@ var App={
     var cards=this.currentCards();
     return '<div class="card hero"><div class="row"><h1>⚠ Pannes, campagnes & TSB</h1><div class="sp"></div>'+
     '<span class="pill">'+nf(cards.length)+' / '+nf(Engine.stats().total)+' fiches</span></div>'+
-    '<p class="mut">Recherche plein texte sans accents : symptôme, organe, code DTC (P0016), millésime (2021), puissance (130ch), code moteur. La corrélation du banc reste appliquée.</p>'+
+    '<p class="mut">Recherche plein texte sans accents : symptôme, organe, code DTC (P0016), millésime (2021), puissance (130ch), code moteur. Le filtre d\'énergie élimine les organes incompatibles.</p>'+
     '<div class="row" style="margin-top:.6rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="courroie humide, adblue, P0016, 2021, 130ch, H5Ht…" style="flex:1;min-width:240px" autocomplete="off">'+
-    this.kindSelect()+this.sortSelect()+'</div>'+this.filtersBlock()+'</div>'+
+    this.fuelSelect()+this.kindSelect()+this.sortSelect()+'</div>'+this.filtersBlock()+'</div>'+
     this.corrPanel(cards)+this.viewsBlock()+
     '<div id="list">'+this.cardList(cards)+'</div>'+this.seaDock();
   },
 
   catalog:function(){
-    var q=DATA.norm(this.filt.q||""),reg=this.filt.region||"";
+    var q=DATA.norm(this.filt.q||""),reg=this.filt.region||"",fu=this.filt.fuel||"";
     var list=DATA.ENGINES.filter(function(e){
       if(reg&&e.region!==reg)return false;
+      if(fu&&e.fuel!==fu)return false;
       if(!q)return true;
       return DATA.norm(e.brandName+" "+e.modelName+" "+e.label+" "+e.code+" "+e.fuel+" "+e.seg+" "+e.hp+"ch "+e.y0+" "+e.y1).indexOf(q)>=0;
     });
@@ -602,6 +622,8 @@ var App={
     return '<div class="card hero"><div class="row"><h1>🚗 Catalogue motorisations</h1><div class="sp"></div>'+
     '<span class="pill">'+nf(list.length)+' / '+nf(DATA.ENGINES.length)+' motorisations</span></div>'+
     '<div class="row" style="margin-top:.6rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="Marque, modèle, code moteur, énergie, puissance, année…" style="flex:1;min-width:240px" autocomplete="off">'+
+    '<select id="f-fuel" style="max-width:170px"><option value="">Toutes énergies</option>'+
+    FUELS.map(function(f){return '<option value="'+f+'" '+(fu===f?"selected":"")+'>'+f+'</option>';}).join("")+'</select>'+
     '<select id="f-region" style="max-width:200px"><option value="">Toutes régions</option>'+
     Object.keys(DATA.REGIONS).map(function(k){return '<option value="'+k+'" '+(reg===k?"selected":"")+'>'+DATA.REGIONS[k].flag+' '+DATA.REGIONS[k].n+'</option>';}).join("")+'</select></div>'+
     '<div class="row" style="margin-top:.5rem">'+regs+'</div></div>'+
@@ -636,7 +658,7 @@ var App={
     if(!admin())return '<div class="card empty"><div class="ico">🔒</div><p>Import réservé à l\'administrateur.</p></div>';
     var hist=Store.read(CONFIG.K.hist,[])||[];
     return '<div class="card hero"><h1>📥 Import massif multi-format</h1>'+
-    '<p class="mut">Marques, modèles, motorisations, puissances, pannes, campagnes, TSB, DTC — JSON, CSV, TSV, XML ou constantes JS. Fusion sans doublons, puis résolution automatique des fiches importées contre le catalogue (marque, modèle, motorisation, plage de puissance, fenêtre de production).</p>'+
+    '<p class="mut">Marques, modèles, motorisations, puissances, pannes, campagnes, TSB, DTC — JSON, CSV, TSV, XML ou constantes JS. Fusion sans doublons, puis résolution automatique contre le catalogue (motorisation exacte, plage de puissance, fenêtre de production, énergies).</p>'+
     '<div class="drop" id="drop" tabindex="0" role="button" aria-label="Déposer ou choisir un fichier">'+
     '<input type="file" id="file" accept=".json,.csv,.tsv,.txt,.xml,.js,application/json,text/csv,text/xml" hidden>'+
     '<div class="ico">📁</div><div><b>Déposez un fichier ici</b> — ou cliquez pour parcourir</div>'+
@@ -671,7 +693,7 @@ var App={
     var st=Engine.stats(),meta=Store.read(CONFIG.K.meta,{batches:0,next:0}),ss=Store.status();
     if(this.adminTab==="lots"){
       el.innerHTML='<div class="card"><h2>⚡ Génération par lots de 20 000 fiches</h2>'+
-      '<p class="mut">Chaque lot étend la base corrélée : motorisation réelle × organe × mode de défaillance, avec plage de puissance exacte, fenêtre de production, DTC liés, protocole de remise en état, pièces, temps et coût.</p>'+
+      '<p class="mut">Chaque lot étend la base corrélée : motorisation réelle × organe compatible avec l\'énergie × mode de défaillance, avec plage de puissance exacte, fenêtre de production, DTC liés, protocole de remise en état, pièces, temps et coût.</p>'+
       '<div class="grid g3" style="margin-top:.7rem">'+
       '<div class="card stat" style="margin:0"><b>'+nf(st.total)+'</b><span>Fiches en base</span></div>'+
       '<div class="card stat" style="margin:0"><b>'+meta.batches+'</b><span>Lots générés</span></div>'+
@@ -686,7 +708,7 @@ var App={
       '<div id="batch-prog" style="margin-top:.7rem"></div>'+
       '<p class="mut" style="margin-top:.5rem">Persistance : '+(IDB.available()?"IndexedDB active":"IndexedDB indisponible — fiches en mémoire pour la session")+' · stockage local '+(ss.persistent?"actif":"saturé/indisponible")+'.</p></div>'+
       '<div class="card"><h2>🧬 Répartition du noyau</h2><div class="scroll" style="margin-top:.5rem"><table><thead><tr><th>Origine</th><th>Fiches</th><th>Description</th></tr></thead><tbody>'+
-      '<tr><td><span class="tag c">Documenté</span></td><td>'+nf(st.seed)+'</td><td>Campagnes, rappels et TSB réels, résolus contre le catalogue en motorisations exactes et plages de puissance</td></tr>'+
+      '<tr><td><span class="tag c">Documenté</span></td><td>'+nf(st.seed)+'</td><td>Campagnes, rappels et TSB réels, résolus en motorisations exactes et plages de puissance</td></tr>'+
       '<tr><td><span class="tag v">Transversal</span></td><td>'+nf(st.rule)+'</td><td>Protocoles atelier par organe × énergie, activés seulement si la technologie correspond</td></tr>'+
       '<tr><td><span class="tag a">Généré</span></td><td>'+nf(st.gen)+'</td><td>Corrélation motorisation réelle × mode de défaillance, par lots de 20 000</td></tr>'+
       '<tr><td><span class="tag g">Importé</span></td><td>'+nf(st.custom)+'</td><td>Fiches issues de vos imports multi-format, résolues au catalogue</td></tr>'+
@@ -790,7 +812,7 @@ var App={
     }
     return '<div class="card hero"><div class="row"><h1>🩺 Auto-vérification</h1><div class="sp"></div>'+
     '<span class="pill '+(fails.length?"off":warns.length?"":"on")+'">'+(fails.length?fails.length+" défaut(s)":warns.length?warns.length+" alerte(s)":"tout conforme")+'</span></div>'+
-    '<p class="mut">Chargement des modules, contrats d\'interface, corrélation inter-fichiers et fonctions métier. Les emplacements fautifs sont indiqués sous la forme fichier:ligne:colonne.</p>'+
+    '<p class="mut">Chargement des modules, contrats d\'interface, corrélation inter-fichiers, étanchéité énergétique et fonctions métier. Les emplacements fautifs sont indiqués sous la forme fichier:ligne:colonne.</p>'+
     '<div class="row" style="margin-top:.7rem"><button class="btn" data-a="rerun">↻ Relancer les tests fonctionnels</button>'+
     '<button class="btn ghost" data-a="boot-report">📋 Copier le rapport de boot</button>'+
     '<button class="btn ghost" data-a="show-boot">🧬 Revoir le diagnostic de boot</button>'+
@@ -811,11 +833,10 @@ var App={
     if(q)q.oninput=function(){
       self.filt.q=q.value;self.page=0;self.invalidate();
       clearTimeout(self._qTimer);
-      self._qTimer=setTimeout(function(){
-        if(self.view==="catalog")self.repaint();else self.repaint();
-      },140);
+      self._qTimer=setTimeout(function(){self.repaint();},140);
     };
     var fk=$("#f-kind");if(fk)fk.onchange=function(){self.filt.kind=fk.value;self.page=0;self.invalidate();self.repaint();};
+    var ff=$("#f-fuel");if(ff)ff.onchange=function(){self.filt.fuel=ff.value;self.page=0;self.invalidate();self.repaint();};
     var fs=$("#f-sort");if(fs)fs.onchange=function(){self.filt.sort=fs.value;self.page=0;self.invalidate();self.refreshList();};
     var fd=$("#f-done");if(fd)fd.onchange=function(){self.filt.done=fd.checked;self.page=0;self.invalidate();self.repaint();};
     var fr=$("#f-region");if(fr)fr.onchange=function(){self.filt.region=fr.value;self.page=0;self.repaint();};
@@ -899,7 +920,7 @@ var App={
     var name=prompt("Nom de la vue :",def);
     if(!name)return;
     this.views.unshift({name:name.slice(0,60),sel:Object.assign({},this.sel),
-      filt:{q:this.filt.q,sev:this.filt.sev.slice(),kind:this.filt.kind,organs:this.filt.organs.slice(),sort:this.filt.sort,done:this.filt.done,region:this.filt.region,tier:this.filt.tier},
+      filt:{q:this.filt.q,sev:this.filt.sev.slice(),kind:this.filt.kind,organs:this.filt.organs.slice(),sort:this.filt.sort,done:this.filt.done,region:this.filt.region,tier:this.filt.tier,fuel:this.filt.fuel},
       use:Object.assign({},this.use),at:Date.now()});
     this.views=this.views.slice(0,24);
     Store.write("tk26.views",this.views);
@@ -909,7 +930,7 @@ var App={
   loadView:function(i){
     var v=this.views[i];if(!v)return;
     this.sel=Object.assign({brand:"",model:"",year:"",fam:"",hp:""},v.sel);
-    this.filt=Object.assign({q:"",sev:[],kind:"",organs:[],sort:"pert",done:false,region:"",tier:""},v.filt);
+    this.filt=Object.assign({q:"",sev:[],kind:"",organs:[],sort:"pert",done:false,region:"",tier:"",fuel:""},v.filt);
     this.filt.sev=(v.filt.sev||[]).slice();this.filt.organs=(v.filt.organs||[]).slice();
     this.use=Object.assign({km:15000,sev:"normale",clim:"tempere"},v.use);
     this.plan=null;this.page=0;this.selIds=[];this.invalidate();
@@ -962,6 +983,7 @@ document.addEventListener("click",function(e){
 
   if(a==="recover"){S.invalidate();S.route();return;}
   if(a==="tier"){S.filt.tier=el.getAttribute("data-t")||"";S.page=0;S.invalidate();S.repaint();return;}
+  if(a==="fuel-clear"){S.filt.fuel="";S.page=0;S.invalidate();S.repaint();return;}
   if(a==="sel"){
     var id=el.getAttribute("data-id"),i=S.selIds.indexOf(id);
     if(i>=0)S.selIds.splice(i,1);else S.selIds.push(id);
@@ -1018,7 +1040,7 @@ document.addEventListener("click",function(e){
     if(a==="prev")S.page=Math.max(0,S.page-1);else S.page++;
     if(S.view==="catalog"||S.view==="dtc")S.repaint();else S.refreshList();
     window.scrollTo({top:0,behavior:"smooth"});return;}
-  if(a==="reset-sel"){S.sel={brand:"",model:"",year:"",fam:"",hp:""};S.plan=null;S.page=0;S.selIds=[];S.filt.tier="";S.invalidate();S.repaint();toast("Sélection réinitialisée");return;}
+  if(a==="reset-sel"){S.sel={brand:"",model:"",year:"",fam:"",hp:""};S.plan=null;S.page=0;S.selIds=[];S.filt.tier="";S.filt.fuel="";S.invalidate();S.repaint();toast("Sélection réinitialisée");return;}
   if(a==="rand"){
     var en=DATA.ENGINES[Math.floor(Math.random()*DATA.ENGINES.length)];
     var ys=[];for(var y=Math.max(en.y0,CONFIG.Y0);y<=Math.min(en.y1,CONFIG.Y1);y++)ys.push(y);
