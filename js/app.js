@@ -6,8 +6,9 @@ function nf(n){return Number(n||0).toLocaleString("fr-FR");}
 function hm(m){var h=Math.floor(m/60),r=m%60;return h?h+"h"+(r?String(r).padStart(2,"0"):""):r+" min";}
 function admin(){return Session.admin();}
 function toast(msg,kind){
+  var host=document.getElementById("toasts");if(!host)return;
   var t=document.createElement("div");t.className="toast"+(kind?" "+kind:"");t.textContent=msg;
-  document.getElementById("toasts").appendChild(t);
+  host.appendChild(t);
   setTimeout(function(){t.style.opacity="0";t.style.transform="translateY(10px)";setTimeout(function(){t.remove();},300);},4200);
 }
 function nav(h){if(location.hash===h)App.route();else location.hash=h;}
@@ -29,36 +30,58 @@ var App={
   filt:{q:"",sev:[],kind:"",organs:[],sort:"sev",done:false,region:""},
   use:{km:15000,sev:"normale",clim:"tempere"},
   page:0,view:"bench",adminTab:"lots",plan:null,notes:{},deferred:null,poll:null,busy:false,
-  selIds:[],undoStack:[],views:[],
+  selIds:[],undoStack:[],views:[],notesVer:0,_cache:{key:"",val:null},_qTimer:null,
 
   boot:function(){
     var self=this;
-    this.notes=Store.read(CONFIG.K.notes,{});
-    this.views=Store.read("tk26.views",[]);
+    this.notes=Store.read(CONFIG.K.notes,{})||{};
+    this.views=Store.read("tk26.views",[])||[];
     Auth.init().then(function(){
       return Session.get()?Promise.resolve():Auth.auto();
     }).then(function(){
       self.route();self.startPoll();
       var f=(window.TKBoot&&TKBoot.faults())||[];
       if(window.__TK_DEGRADED)toast("⚠ Mode dégradé — "+f.length+" défaut(s) au démarrage. Voir 🩺","warn");
-      else toast("✅ Autocontrôle OK · "+nf(Engine.stats().total)+" fiches · "+nf(DATA.ENGINES.length)+" motorisations","ok");
+      else toast("✅ "+nf(Engine.stats().total)+" fiches · "+nf(DATA.ENGINES.length)+" motorisations prêtes","ok");
+      if(!Session.persisted()&&Session.get())toast("Stockage saturé : session active mais non mémorisée","warn");
       if(admin()&&CONFIG.AUTO_BATCH&&Engine.stats().total<CONFIG.AUTO_TARGET)
-        setTimeout(function(){self.runBatch(CONFIG.BATCH,true);},1500);
+        setTimeout(function(){self.runBatch(CONFIG.BATCH,true);},1600);
       window.addEventListener("hashchange",function(){self.route();});
       window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();self.deferred=e;});
       window.addEventListener("online",function(){self.net();self.pollNow();});
       window.addEventListener("offline",function(){self.net();});
     }).catch(function(e){
-      toast("Erreur d'initialisation : "+e.message,"bad");
-      self.route();
+      self.crash("Initialisation",e);
     });
+  },
+
+  crash:function(where,e){
+    var msg=(e&&e.message)||String(e);
+    var loc="";
+    var m=((e&&e.stack)||"").match(/([^\/\s(]+\.js):(\d+):(\d+)/);
+    if(m)loc=m[1]+":"+m[2]+":"+m[3];
+    if(window.TKBoot&&TKBoot.report)try{TKBoot.report().push({level:"fail",module:where,message:msg,where:loc});}catch(_){}
+    var app=$("#app");if(!app)return;
+    app.hidden=false;
+    app.innerHTML='<main style="max-width:640px;padding-top:8vh"><div class="card hero">'+
+      '<h1>⚠ Incident d\'affichage</h1>'+
+      '<p class="mut">'+esc(where)+' — '+esc(msg)+'</p>'+
+      (loc?'<code class="dw">'+esc(loc)+'</code>':'')+
+      '<div class="row" style="margin-top:.9rem">'+
+      '<button class="btn" data-a="recover">↻ Réessayer l\'affichage</button>'+
+      '<button class="btn ghost" data-a="nav" data-v="faults">⚠ Liste des pannes</button>'+
+      '<button class="btn ghost" data-a="purge">🧹 Purger cache + SW</button>'+
+      '<button class="btn ghost" data-a="logout">Quitter la session</button></div>'+
+      '<p class="mut" style="margin-top:.8rem">La base reste intacte. Si l\'incident persiste, purgez le cache puis rechargez.</p>'+
+      '</div></main>';
+    toast("Incident : "+msg,"bad");
   },
 
   startPoll:function(){var self=this;if(this.poll)clearInterval(this.poll);this.pollNow();this.poll=setInterval(function(){self.pollNow();},CONFIG.POLL);},
   pollNow:function(){
     var self=this;if(!navigator.onLine||!window.Bus)return;
     Bus.poll().then(function(m){
-      if(!m.length)return;
+      if(!m||!m.length)return;
       m.forEach(function(x){
         if(x.type==="req"&&admin())toast("🔔 Demande d'accès : "+(x.name||"")+" ("+x.ref+")","warn");
         if(x.type==="dec"&&x.status==="revoked"&&Session.get()&&Session.get().code===x.code){
@@ -71,21 +94,25 @@ var App={
   net:function(){var on=navigator.onLine;$$("[data-net]").forEach(function(e){e.textContent=on?"🌐 en ligne":"⛔ hors ligne";e.className="pill "+(on?"on":"off");});},
 
   route:function(){
+    var app=$("#app");if(!app)return;
     if(!Session.get())return this.login();
     var h=location.hash.replace(/^#\//,"")||"bench";
     var parts=h.split("/"),v=parts[0],arg=parts[1];
     if((v==="admin"||v==="import")&&!admin()){location.hash="#/bench";toast("🔒 Réservé à l'administrateur","bad");return;}
     this.view=v;this.page=0;
-    if(v==="dtc"&&arg)return this.shell(this.dtcView(decodeURIComponent(arg)));
-    var V={bench:this.bench,faults:this.faultsView,care:this.careView,catalog:this.catalog,
-      import:this.importView,admin:this.adminView,diag:this.diagView};
-    this.shell((V[v]||V.bench).call(this));
-    window.scrollTo({top:0});
+    try{
+      if(v==="dtc"&&arg)return this.shell(this.dtcView(decodeURIComponent(arg)));
+      var V={bench:this.bench,faults:this.faultsView,care:this.careView,catalog:this.catalog,
+        import:this.importView,admin:this.adminView,diag:this.diagView};
+      this.shell((V[v]||V.bench).call(this));
+      window.scrollTo({top:0});
+    }catch(e){this.crash("Rendu de la vue « "+v+" »",e);}
   },
 
   shell:function(body){
     var st=Engine.stats(),role=Session.get().role,self=this;
     function A(v){return self.view===v?"on":"";}
+    $("#app").hidden=false;
     $("#app").innerHTML=
     '<header class="top"><div class="brand"><i>⚙</i>Tech<span>Kevin2026</span></div>'+
     '<span class="pill '+(role==="admin"?"admin":"tier")+'">'+(role==="admin"?"ADMIN · accès total":"TIERS · consultation")+'</span>'+
@@ -106,18 +133,18 @@ var App={
   },
 
   login:function(){
-    var self=this;
+    var self=this,app=$("#app");
     function rn(){return "f"+Math.random().toString(36).slice(2,9);}
-    $("#app").hidden=false;
+    app.hidden=false;
     var regs=Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];
       return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+'</span>';}).join("");
-    $("#app").innerHTML='<main style="max-width:520px;padding-top:6vh">'+
+    app.innerHTML='<main style="max-width:520px;padding-top:6vh">'+
     '<div class="card hero" style="text-align:center"><div style="font-size:2.6rem;color:var(--cyan)">⚙</div>'+
     '<h1 style="font-size:1.6rem">Tech<span style="color:var(--cyan)">Kevin2026</span></h1>'+
     '<p class="mut">Banc de diagnostic expert · '+CONFIG.Y0+'–'+CONFIG.Y1+'<br>'+
     nf(DATA.BRANDS.length)+' marques · '+nf(DATA.MODELS.length)+' modèles · '+nf(DATA.ENGINES.length)+' motorisations réelles</p>'+
     '<div class="row" style="justify-content:center;margin-top:.6rem">'+regs+'</div></div>'+
-    '<div class="card"><h2>🔑 Administrateur</h2><p class="mut">Accès total : lots, import, réglages, diffusion, gestion des tiers.</p>'+
+    '<div class="card"><h2>🔑 Administrateur</h2><p class="mut">Accès total : lots, import, réglages, exports, gestion des tiers.</p>'+
     '<label>Mot de passe administrateur</label><input id="ap" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="••••••••" spellcheck="false">'+
     '<label class="row" style="text-transform:none;letter-spacing:0;font-size:.8rem;color:var(--ink2)"><input type="checkbox" id="rem"> Mémoriser sur cet appareil</label>'+
     '<button class="btn blk" id="la" style="margin-top:.6rem">Ouvrir la session administrateur</button><div id="ea"></div></div>'+
@@ -129,23 +156,40 @@ var App={
     '<div class="row" style="margin-top:.5rem"><button class="btn ghost" id="lc" style="flex:1">Valider le code</button>'+
     '<button class="btn ghost" id="rq" style="flex:1">🔔 Demander un accès</button></div><div id="ec"></div></div>'+
     '<div class="row" style="justify-content:center"><span class="pill" data-net></span>'+
-    '<button class="btn sm ghost" data-a="install">📥 Installer l\'application</button></div></main>';
+    '<button class="btn sm ghost" data-a="install">📥 Installer l\'application</button>'+
+    '<button class="btn sm ghost" data-a="purge">🧹 Purger le cache</button></div></main>';
     this.net();
     function wipe(){["ap","tp","tc"].forEach(function(i){var e=document.getElementById(i);if(e){e.value="";e.setAttribute("value","");}});}
     wipe();setTimeout(wipe,150);setTimeout(wipe,600);
-    $("#la").onclick=function(){Auth.loginAdmin($("#ap").value,$("#rem").checked).then(function(ok){
-      if(ok){location.hash="#/bench";self.route();toast("Session administrateur ouverte","ok");}
-      else $("#ea").innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Mot de passe incorrect.</div>';});};
+
+    function enter(ok,box,okMsg){
+      if(!ok){box.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Mot de passe ou code incorrect.</div>';return;}
+      if(!Session.get()){
+        box.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Session refusée par le stockage. Purgez le cache puis réessayez.</div>';
+        return;
+      }
+      box.innerHTML='<div class="mut" style="color:var(--teal);margin-top:.4rem">✓ '+okMsg+' — ouverture…</div>';
+      nav("#/bench");
+      setTimeout(function(){ if(!document.querySelector("#app .top")) self.route(); },120);
+    }
+    $("#la").onclick=function(){
+      var b=$("#ea");b.innerHTML='<div class="mut" style="margin-top:.4rem">Vérification…</div>';
+      Auth.loginAdmin($("#ap").value,$("#rem").checked).then(function(ok){enter(ok,b,"Session administrateur ouverte");})
+        .catch(function(e){b.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">'+esc(e.message)+'</div>';});
+    };
     $("#ap").onkeydown=function(e){if(e.key==="Enter")$("#la").click();};
-    $("#lt").onclick=function(){Auth.loginTier($("#tp").value).then(function(ok){
-      if(ok){location.hash="#/bench";self.route();toast("Mode consultation","ok");}
-      else $("#et").innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Mot de passe tiers incorrect.</div>';});};
+    $("#lt").onclick=function(){
+      var b=$("#et");b.innerHTML='<div class="mut" style="margin-top:.4rem">Vérification…</div>';
+      Auth.loginTier($("#tp").value).then(function(ok){enter(ok,b,"Mode consultation");})
+        .catch(function(e){b.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">'+esc(e.message)+'</div>';});
+    };
     $("#tp").onkeydown=function(e){if(e.key==="Enter")$("#lt").click();};
-    $("#lc").onclick=function(){if(Auth.loginCode($("#tc").value)){location.hash="#/bench";self.route();toast("Accès par code validé","ok");}
-      else $("#ec").innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Code invalide ou révoqué.</div>';};
+    $("#lc").onclick=function(){enter(Auth.loginCode($("#tc").value),$("#ec"),"Accès par code validé");};
+    $("#tc").onkeydown=function(e){if(e.key==="Enter")$("#lc").click();};
     $("#rq").onclick=function(){self.requestModal();};
     this.bind();
   },
+
   requestModal:function(){
     var d=document.createElement("div");d.className="drawer";d.style.width="min(460px,100%)";
     d.innerHTML='<button class="btn sm ghost close" data-a="close">✕</button><h2>🔔 Demande d\'accès</h2>'+
@@ -171,20 +215,22 @@ var App={
     });
   },
   ready:function(){var s=this.sel;return !!(s.brand&&s.model&&s.fam&&s.hp);},
+  invalidate:function(){this._cache={key:"",val:null};},
   currentCards:function(){
-    var list=this.engines(),c=Engine.correlate(list),f=this.filt,notes=this.notes;
+    var key=JSON.stringify([this.sel,this.filt,Engine.stats().total,this.notesVer]);
+    if(this._cache.key===key)return this._cache.val;
+    var c=Engine.correlate(this.engines()),f=this.filt,notes=this.notes;
     if(f.q)c=Engine.search(c,f.q);
     if(f.sev.length)c=c.filter(function(x){return f.sev.indexOf(x.sev)>=0;});
     if(f.kind)c=c.filter(function(x){return x.kind===f.kind;});
     if(f.organs.length)c=c.filter(function(x){return (x.organs||[]).some(function(o){return f.organs.indexOf(o)>=0;});});
     if(!f.done)c=c.filter(function(x){return !(notes[x.id]&&notes[x.id].done);});
-    return Engine.sortCards(c,f.sort);
+    var out=Engine.sortCards(c,f.sort);
+    this._cache={key:key,val:out};
+    return out;
   },
   pageCards:function(){return this.currentCards().slice(this.page*CONFIG.PAGE,(this.page+1)*CONFIG.PAGE);},
-  selectedCards:function(){
-    var ids=this.selIds;
-    return Engine.cards().filter(function(c){return ids.indexOf(c.id)>=0;});
-  },
+  selectedCards:function(){var ids=this.selIds;return Engine.cards().filter(function(c){return ids.indexOf(c.id)>=0;});},
 
   filtersBlock:function(){
     var f=this.filt;
@@ -220,8 +266,7 @@ var App={
     '<button class="btn sm ghost" data-a="view-save">💾 Enregistrer la vue actuelle</button>'+
     '<button class="btn sm ghost" data-a="view-del" '+(v.length?"":"disabled")+'>🗑 Supprimer</button></div>'+
     (v.length?'<div class="row" style="margin-top:.5rem">'+v.slice(0,8).map(function(x,i){
-      return '<button class="btn sm ghost" data-a="view-quick" data-i="'+i+'">'+esc(x.name)+'</button>';}).join("")+'</div>':'')+
-    '</div>';
+      return '<button class="btn sm ghost" data-a="view-quick" data-i="'+i+'">'+esc(x.name)+'</button>';}).join("")+'</div>':'')+'</div>';
   },
 
   bench:function(){
@@ -263,8 +308,7 @@ var App={
     '<span class="pill">'+nf(cards.length)+' résultat(s)'+(crit?" · "+crit+" critique(s)":"")+'</span></div>'+
     '<div class="row" style="margin-top:.5rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="Symptôme, organe, DTC, TSB… (sans accent : « skoda », « chaine »)" style="flex:1;min-width:240px" autocomplete="off">'+
     this.kindSelect()+this.sortSelect()+'</div>'+this.filtersBlock()+'</div>'+
-    this.viewsBlock()+
-    this.seaDock()+
+    this.viewsBlock()+this.seaDock()+
     (this.ready()?this.careSummary():"")+
     '<div id="list">'+this.cardList(cards)+'</div>';
   },
@@ -298,11 +342,9 @@ var App={
       (admin()?'<button class="btn sm ok" data-a="bulk-done">✓ Marquer traitées</button>':'')+
       '<button class="btn sm ghost" data-a="bulk-copy">📋 Copier</button>'+
       '<button class="btn sm ghost" data-a="bulk-pdf">📄 PDF</button>'+
-      '<button class="btn sm ghost" data-a="sel-clear">✕ Vider la sélection</button>';
+      '<button class="btn sm ghost" data-a="sel-clear">✕ Vider</button>';
     }
-    if(this.undoStack.length){
-      h+='<div class="sp"></div><button class="btn sm warn" data-a="undo">↩ Annuler : '+esc(this.undoStack[this.undoStack.length-1].label)+'</button>';
-    }
+    if(this.undoStack.length)h+='<div class="sp"></div><button class="btn sm warn" data-a="undo">↩ Annuler : '+esc(this.undoStack[this.undoStack.length-1].label)+'</button>';
     return h+'</div>';
   },
 
@@ -349,6 +391,7 @@ var App={
     var om=(c.organs||[]).map(function(o){return DATA.ORGMAP[o];}).filter(Boolean);
     var rel=(c.dtc||[]).map(function(d){return Engine.dtcInfo(d);}).filter(function(d){return d.known;});
     var done=this.notes[c.id]&&this.notes[c.id].done;
+    var old=$("#dw");if(old)old.remove();
     var d=document.createElement("div");d.className="drawer";d.id="dw";
     d.innerHTML='<button class="btn sm ghost close" data-a="close">✕ Fermer</button>'+
     '<div class="row"><span class="sev s-'+c.sev+'"></span><b>'+CONFIG.SEV[c.sev].n+'</b>'+
@@ -391,15 +434,18 @@ var App={
     this.notes[id]=this.notes[id]||{};
     this.notes[id].done=!this.notes[id].done;
     this.notes[id].at=Date.now();
+    this.notesVer++;this.invalidate();
     Store.write(CONFIG.K.notes,this.notes);
     toast(this.notes[id].done?"✓ Fiche marquée traitée":"↩ Fiche rouverte","ok");
   },
   refreshList:function(){var l=$("#list");if(l)l.innerHTML=this.cardList(this.currentCards());},
   repaint:function(){
-    var m=document.querySelector("main");if(!m)return;
-    var V={bench:this.bench,faults:this.faultsView,care:this.careView,catalog:this.catalog,
-      import:this.importView,admin:this.adminView,diag:this.diagView};
-    m.innerHTML=(V[this.view]||V.bench).call(this);this.bind();
+    var m=document.querySelector("main");if(!m)return this.route();
+    try{
+      var V={bench:this.bench,faults:this.faultsView,care:this.careView,catalog:this.catalog,
+        import:this.importView,admin:this.adminView,diag:this.diagView};
+      m.innerHTML=(V[this.view]||V.bench).call(this);this.bind();
+    }catch(e){this.crash("Rafraîchissement de la vue",e);}
   },
 
   careSummary:function(){
@@ -522,7 +568,7 @@ var App={
 
   importView:function(){
     if(!admin())return '<div class="card empty"><div class="ico">🔒</div><p>Import réservé à l\'administrateur.</p></div>';
-    var hist=Store.read(CONFIG.K.hist,[]);
+    var hist=Store.read(CONFIG.K.hist,[])||[];
     return '<div class="card hero"><h1>📥 Import massif multi-format</h1>'+
     '<p class="mut">Marques, modèles, motorisations, puissances, pannes, campagnes, TSB, DTC — JSON, CSV, TSV, XML ou constantes JS. Fusion sans doublons par identifiant.</p>'+
     '<div class="drop" id="drop" tabindex="0" role="button" aria-label="Déposer ou choisir un fichier">'+
@@ -556,10 +602,10 @@ var App={
   },
   renderAdminBody:function(){
     var el=$("#admin-body");if(!el)return;
-    var st=Engine.stats(),meta=Store.read(CONFIG.K.meta,{batches:0,next:0});
+    var st=Engine.stats(),meta=Store.read(CONFIG.K.meta,{batches:0,next:0}),ss=Store.status();
     if(this.adminTab==="lots"){
       el.innerHTML='<div class="card"><h2>⚡ Génération par lots de 20 000 fiches</h2>'+
-      '<p class="mut">Chaque lot étend la base corrélée : motorisation réelle × organe × mode de défaillance, avec DTC liés, symptômes, protocole de remise en état, pièces, temps et coût. Les fiches sont persistées en IndexedDB et survivent hors ligne.</p>'+
+      '<p class="mut">Chaque lot étend la base corrélée : motorisation réelle × organe × mode de défaillance, avec DTC liés, symptômes, protocole de remise en état, pièces, temps et coût.</p>'+
       '<div class="grid g3" style="margin-top:.7rem">'+
       '<div class="card stat" style="margin:0"><b>'+nf(st.total)+'</b><span>Fiches en base</span></div>'+
       '<div class="card stat" style="margin:0"><b>'+meta.batches+'</b><span>Lots générés</span></div>'+
@@ -571,7 +617,8 @@ var App={
       '<div class="row" style="margin-top:.8rem"><label style="margin:0">Taille du lot</label>'+
       '<select id="batch-n" style="max-width:180px"><option value="20000">20 000 fiches</option><option value="40000">40 000 fiches</option><option value="60000">60 000 fiches</option><option value="5000">5 000 (test)</option></select>'+
       '<button class="btn warn" data-a="batch-go" '+(this.busy?"disabled":"")+'>⚡ Lancer le lot</button></div>'+
-      '<div id="batch-prog" style="margin-top:.7rem"></div></div>'+
+      '<div id="batch-prog" style="margin-top:.7rem"></div>'+
+      '<p class="mut" style="margin-top:.5rem">Persistance : '+(IDB.available()?"IndexedDB active":"IndexedDB indisponible — les fiches restent en mémoire pour la session")+' · stockage local '+(ss.persistent?"actif":"saturé/indisponible")+'.</p></div>'+
       '<div class="card"><h2>🧬 Répartition du noyau</h2><div class="scroll" style="margin-top:.5rem"><table><thead><tr><th>Origine</th><th>Fiches</th><th>Description</th></tr></thead><tbody>'+
       '<tr><td><span class="tag c">Documenté</span></td><td>'+nf(st.seed)+'</td><td>Campagnes, rappels et TSB réels sourcés (Rappel Conso, Safety Gate, NHTSA, KBA, constructeur)</td></tr>'+
       '<tr><td><span class="tag v">Transversal</span></td><td>'+nf(st.rule)+'</td><td>Protocoles atelier par organe × énergie, activés seulement si la technologie correspond</td></tr>'+
@@ -599,7 +646,7 @@ var App={
     }
     if(this.adminTab==="data"){
       el.innerHTML='<div class="card"><h2>🗄 Données & sauvegarde</h2>'+
-      '<p class="mut">Export complet de la base (catalogue + fiches + DTC + plans), export CSV des fiches courantes, réinitialisation annulable sur le noyau documenté.</p>'+
+      '<p class="mut">Export complet de la base, export CSV des fiches courantes, réinitialisation annulable sur le noyau documenté.</p>'+
       '<div class="row" style="margin-top:.7rem"><button class="btn" data-a="export-json">⬇️ Export JSON complet</button>'+
       '<button class="btn ghost" data-a="csv">⬇️ Export CSV fiches</button>'+
       '<button class="btn ghost" data-a="template">⬇️ Gabarit d\'import</button>'+
@@ -612,13 +659,14 @@ var App={
       '<div class="grid g3" style="margin-top:.6rem">'+
       '<div class="card stat" style="margin:0"><b>'+nf(st.dtc)+'</b><span>Codes DTC</span></div>'+
       '<div class="card stat" style="margin:0"><b>'+DATA.ORGANS.length+'</b><span>Domaines</span></div>'+
-      '<div class="card stat" style="margin:0"><b>'+DATA.REVISE.length+'</b><span>Intervalles révisés</span></div></div></div>'+
-      '<div class="card"><h2>🔐 Session</h2><p class="mut">Mot de passe administrateur unique, étanche au mode tiers. La mémorisation d\'appareil peut être effacée à tout moment.</p>'+
+      '<div class="card stat" style="margin:0"><b>'+Math.round(ss.bytes/1024)+' Ko</b><span>Stockage local</span></div></div>'+
+      '<div class="row" style="margin-top:.7rem"><button class="btn ghost sm" data-a="free-space">🧹 Libérer de l\'espace disque</button></div></div>'+
+      '<div class="card"><h2>🔐 Session</h2><p class="mut">Mot de passe administrateur unique, étanche au mode tiers. Session '+(Session.persisted()?"mémorisée sur l'appareil":"active en mémoire (disque saturé)")+'.</p>'+
       '<button class="btn ghost" data-a="forget" style="margin-top:.6rem">Oublier cet appareil</button></div>';
       return;
     }
     if(this.adminTab==="audit"){
-      var log=Store.read(CONFIG.K.audit,[]);
+      var log=Store.read(CONFIG.K.audit,[])||[];
       el.innerHTML='<div class="card"><h2>📜 Journal d\'audit ('+log.length+')</h2>'+
       (log.length?'<div class="scroll" style="margin-top:.5rem"><table><thead><tr><th>Date</th><th>Rôle</th><th>Action</th><th>Détail</th></tr></thead><tbody>'+
       log.slice(0,200).map(function(x){return '<tr><td class="mut">'+new Date(x.t).toLocaleString("fr-FR")+'</td><td>'+esc(x.u)+'</td>'+
@@ -644,17 +692,16 @@ var App={
     Engine.batch(n,function(done,total){
       var b=$("#bp"),t=$("#bt");
       if(b)b.style.width=Math.round(done/total*100)+"%";
-      if(t)t.textContent=nf(done)+" / "+nf(total)+" fiches corrélées et persistées…";
+      if(t)t.textContent=nf(done)+" / "+nf(total)+" fiches corrélées…";
     }).then(function(r){
-      self.busy=false;
+      self.busy=false;self.invalidate();
       var t=$("#bt");if(t)t.textContent="✅ "+nf(r.made)+" fiches ajoutées · base totale "+nf(r.total)+" · lot n°"+r.batches;
       var b=$("#bp");if(b)b.style.width="100%";
       toast("✅ Lot terminé · "+nf(r.total)+" fiches en base","ok");
       var fl=$("#batch-floating");if(fl)setTimeout(function(){fl.remove();},2500);
-      if(self.view==="admin")self.renderAdminBody();
-      else self.refreshList();
+      if(self.view==="admin")self.renderAdminBody();else self.refreshList();
     }).catch(function(e){
-      self.busy=false;
+      self.busy=false;self.invalidate();
       var t=$("#bt");if(t)t.textContent="❌ "+e.message;
       toast("❌ Lot interrompu : "+e.message,"bad");
     });
@@ -664,7 +711,7 @@ var App={
     var boot=(window.TKBoot&&TKBoot.report())||[];
     var fails=boot.filter(function(r){return r.level==="fail";});
     var warns=boot.filter(function(r){return r.level==="warn";});
-    var rows=SelfTest.last();
+    var rows=SelfTest.last(),ss=Store.status();
     function block(title,list,empty){
       if(!list.length)return '<div class="card"><h2>'+title+'</h2><p class="mut">'+empty+'</p></div>';
       return '<div class="card"><h2>'+title+'</h2><div style="margin-top:.5rem">'+list.map(function(r){
@@ -677,7 +724,7 @@ var App={
     }
     return '<div class="card hero"><div class="row"><h1>🩺 Auto-vérification</h1><div class="sp"></div>'+
     '<span class="pill '+(fails.length?"off":warns.length?"":"on")+'">'+(fails.length?fails.length+" défaut(s)":warns.length?warns.length+" alerte(s)":"tout conforme")+'</span></div>'+
-    '<p class="mut">Contrôle du chargement des modules, des contrats d\'interface, de la corrélation inter-fichiers et des fonctions métier. Les emplacements fautifs sont indiqués sous la forme fichier:ligne:colonne.</p>'+
+    '<p class="mut">Chargement des modules, contrats d\'interface, corrélation inter-fichiers et fonctions métier. Les emplacements fautifs sont indiqués sous la forme fichier:ligne:colonne.</p>'+
     '<div class="row" style="margin-top:.7rem"><button class="btn" data-a="rerun">↻ Relancer les tests fonctionnels</button>'+
     '<button class="btn ghost" data-a="boot-report">📋 Copier le rapport de boot</button>'+
     '<button class="btn ghost" data-a="show-boot">🧬 Revoir le diagnostic de boot</button>'+
@@ -689,23 +736,28 @@ var App={
     '<div class="card stat" style="margin:0"><b>'+nf(DATA.ENGINES.length)+'</b><span>Motorisations</span></div>'+
     '<div class="card stat" style="margin:0"><b>'+nf(Object.keys(DATA.DTC).length)+'</b><span>Codes DTC</span></div></div>'+
     '<p class="mut" style="margin-top:.5rem">Version '+CONFIG.VERSION+' · noyau '+nf(Engine.stats().seed+Engine.stats().rule)+' fiches documentées · '+
-    Engine.stats().batches+' lot(s) généré(s) · '+(Store.ok?"stockage persistant":"stockage mémoire (non persistant)")+'</p></div>';
+    Engine.stats().batches+' lot(s) · IndexedDB '+(IDB.available()?"active":"indisponible")+' · stockage local '+(ss.persistent?"actif ("+Math.round(ss.bytes/1024)+" Ko)":"saturé — repli mémoire")+' · session '+(Session.persisted()?"mémorisée":"mémoire")+'</p></div>';
   },
 
   bind:function(){
     var self=this;
     var q=$("#q");
-    if(q)q.oninput=function(){self.filt.q=q.value;self.page=0;
-      if(self.view==="catalog")self.repaint();else self.refreshList();};
-    var fk=$("#f-kind");if(fk)fk.onchange=function(){self.filt.kind=fk.value;self.page=0;self.refreshList();};
-    var fs=$("#f-sort");if(fs)fs.onchange=function(){self.filt.sort=fs.value;self.page=0;self.refreshList();};
-    var fd=$("#f-done");if(fd)fd.onchange=function(){self.filt.done=fd.checked;self.page=0;self.refreshList();};
+    if(q)q.oninput=function(){
+      self.filt.q=q.value;self.page=0;self.invalidate();
+      clearTimeout(self._qTimer);
+      self._qTimer=setTimeout(function(){
+        if(self.view==="catalog")self.repaint();else self.refreshList();
+      },130);
+    };
+    var fk=$("#f-kind");if(fk)fk.onchange=function(){self.filt.kind=fk.value;self.page=0;self.invalidate();self.refreshList();};
+    var fs=$("#f-sort");if(fs)fs.onchange=function(){self.filt.sort=fs.value;self.page=0;self.invalidate();self.refreshList();};
+    var fd=$("#f-done");if(fd)fd.onchange=function(){self.filt.done=fd.checked;self.page=0;self.invalidate();self.refreshList();};
     var fr=$("#f-region");if(fr)fr.onchange=function(){self.filt.region=fr.value;self.page=0;self.repaint();};
     var sev=$("#sev");
     if(sev)sev.querySelectorAll("button").forEach(function(b){
       b.onclick=function(){var s=b.getAttribute("data-s"),i=self.filt.sev.indexOf(s);
         if(i>=0)self.filt.sev.splice(i,1);else self.filt.sev.push(s);
-        b.setAttribute("aria-pressed",String(i<0));self.page=0;self.refreshList();};
+        b.setAttribute("aria-pressed",String(i<0));self.page=0;self.invalidate();self.refreshList();};
     });
     ["brand","model","year","fam","hp"].forEach(function(k){
       var el=$("#s-"+k);if(!el)return;
@@ -715,7 +767,7 @@ var App={
         if(k==="model"){self.sel.year="";self.sel.fam="";self.sel.hp="";}
         if(k==="year"){self.sel.fam="";self.sel.hp="";}
         if(k==="fam"){self.sel.hp="";}
-        self.plan=null;self.page=0;self.repaint();
+        self.plan=null;self.page=0;self.invalidate();self.repaint();
       };
     });
     ["km","sev","clim"].forEach(function(k){
@@ -728,8 +780,7 @@ var App={
     $$("[data-sea]").forEach(function(el){
       var k=el.getAttribute("data-sea");
       var handler=function(){
-        var v=+el.value;
-        Sea.set(k,v);
+        var v=+el.value;Sea.set(k,v);
         var o=$("#o-"+k);if(o)o.textContent=(k==="quality")?(v>=1?"haute":"éco"):v;
       };
       el.oninput=handler;el.onchange=handler;
@@ -751,6 +802,7 @@ var App={
     if(out)out.innerHTML='<div class="mut">⏳ Analyse de '+esc(file.name)+'…</div>';
     IO.importFile(file).then(function(r){
       if(!r.ok){if(out)out.innerHTML='<div class="mut" style="color:var(--red)">❌ '+esc(r.error)+'</div>';toast("Import échoué","bad");return;}
+      self.invalidate();
       toast("✅ Import : +"+r.added+" fiches","ok");
       self.repaint();
       var o=$("#imp-out");
@@ -767,11 +819,12 @@ var App={
     if(this.undoStack.length>6)this.undoStack.shift();
   },
   doUndo:function(){
-    var u=this.undoStack.pop();
+    var u=this.undoStack.pop(),self=this;
     if(!u){toast("Rien à annuler","warn");return;}
     Promise.resolve().then(u.run).then(function(){
+      self.notesVer++;self.invalidate();
       toast("↩ Action annulée : "+u.label,"ok");
-      App.repaint();
+      self.repaint();
     }).catch(function(e){toast("Annulation impossible : "+e.message,"bad");});
   },
   saveView:function(){
@@ -793,7 +846,7 @@ var App={
     this.filt=Object.assign({q:"",sev:[],kind:"",organs:[],sort:"sev",done:false,region:""},v.filt);
     this.filt.sev=(v.filt.sev||[]).slice();this.filt.organs=(v.filt.organs||[]).slice();
     this.use=Object.assign({km:15000,sev:"normale",clim:"tempere"},v.use);
-    this.plan=null;this.page=0;this.selIds=[];
+    this.plan=null;this.page=0;this.selIds=[];this.invalidate();
     toast("▶ Vue « "+v.name+" » chargée","ok");
     this.repaint();
   },
@@ -808,8 +861,10 @@ var App={
   bulkDone:function(){
     if(!admin()){toast("🔒 Réservé à l'administrateur","bad");return;}
     var ids=this.selIds.slice(),self=this,prev={};
+    if(!ids.length){toast("Aucune fiche sélectionnée","warn");return;}
     ids.forEach(function(id){prev[id]=self.notes[id]?Object.assign({},self.notes[id]):null;});
     ids.forEach(function(id){self.notes[id]=Object.assign({},self.notes[id],{done:true,at:Date.now()});});
+    this.notesVer++;this.invalidate();
     Store.write(CONFIG.K.notes,this.notes);
     this.pushUndo(ids.length+" fiche(s) traitées",function(){
       ids.forEach(function(id){if(prev[id])self.notes[id]=prev[id];else delete self.notes[id];});
@@ -824,15 +879,18 @@ var App={
     var snapshot=Engine.cards().filter(function(c){return c.origin==="gen"||c.origin==="import";});
     var meta=Store.read(CONFIG.K.meta,{batches:0,next:0});
     Engine.reset().then(function(st){
+      self.invalidate();
       self.pushUndo("réinitialisation base",function(){
-        return IDB.bulk("cards",snapshot,1000).then(function(){
+        return IDB.bulk("cards",snapshot,1000).catch(function(){
+          Engine.ingest(snapshot,"import");
+        }).then(function(){
           Store.write(CONFIG.K.meta,meta);
           return Engine.load();
         });
       });
       toast("Base réinitialisée · "+nf(st.total)+" fiches — annulable","warn");
       self.repaint();
-    });
+    }).catch(function(e){toast("Réinitialisation impossible : "+e.message,"bad");});
   }
 };
 
@@ -841,13 +899,14 @@ document.addEventListener("click",function(e){
   var el=e.target.closest("[data-a]");if(!el)return;
   var a=el.getAttribute("data-a"),S=App;
 
+  if(a==="recover"){S.invalidate();S.route();return;}
   if(a==="sel"){
     var id=el.getAttribute("data-id"),i=S.selIds.indexOf(id);
     if(i>=0)S.selIds.splice(i,1);else S.selIds.push(id);
     S.refreshList();return;
   }
   if(a==="sel-page"){
-    var pg=S.pageCards(),all=pg.every(function(c){return S.selIds.indexOf(c.id)>=0;});
+    var pg=S.pageCards(),all=pg.length&&pg.every(function(c){return S.selIds.indexOf(c.id)>=0;});
     pg.forEach(function(c){var i=S.selIds.indexOf(c.id);
       if(all){if(i>=0)S.selIds.splice(i,1);}else if(i<0)S.selIds.push(c.id);});
     S.refreshList();return;
@@ -876,7 +935,7 @@ document.addEventListener("click",function(e){
   if(a==="view-del"){var p2=$("#view-pick");if(p2)S.delView(+p2.value);return;}
 
   if(a==="nav"){nav("#/"+el.getAttribute("data-v"));return;}
-  if(a==="logout"){Auth.logout();S.selIds=[];location.hash="";S.route();toast("Session fermée");return;}
+  if(a==="logout"){Auth.logout();S.selIds=[];S.invalidate();location.hash="";S.route();toast("Session fermée");return;}
   if(a==="install"){
     if(S.deferred){S.deferred.prompt();S.deferred.userChoice.then(function(r){toast(r.outcome==="accepted"?"📥 Installation lancée":"Installation annulée");S.deferred=null;});}
     else toast("Menu du navigateur → « Installer l'application » / « Ajouter à l'écran d'accueil »");
@@ -890,20 +949,20 @@ document.addEventListener("click",function(e){
   if(a==="organ"){
     var o=el.getAttribute("data-o"),i2=S.filt.organs.indexOf(o);
     if(i2>=0)S.filt.organs.splice(i2,1);else S.filt.organs.push(o);
-    S.page=0;S.repaint();return;}
-  if(a==="organ-clear"){S.filt.organs=[];S.page=0;S.repaint();return;}
+    S.page=0;S.invalidate();S.repaint();return;}
+  if(a==="organ-clear"){S.filt.organs=[];S.page=0;S.invalidate();S.repaint();return;}
   if(a==="prev"||a==="next"){
     if(a==="prev")S.page=Math.max(0,S.page-1);else S.page++;
     if(S.view==="catalog"||S.view==="dtc")S.repaint();else S.refreshList();
     window.scrollTo({top:0,behavior:"smooth"});return;}
-  if(a==="reset-sel"){S.sel={brand:"",model:"",year:"",fam:"",hp:""};S.plan=null;S.page=0;S.selIds=[];S.repaint();toast("Sélection réinitialisée");return;}
+  if(a==="reset-sel"){S.sel={brand:"",model:"",year:"",fam:"",hp:""};S.plan=null;S.page=0;S.selIds=[];S.invalidate();S.repaint();toast("Sélection réinitialisée");return;}
   if(a==="rand"){
     var en=DATA.ENGINES[Math.floor(Math.random()*DATA.ENGINES.length)];
-    S.sel={brand:en.brand,model:en.model,year:"",fam:en.famKey,hp:String(en.hp)};S.plan=null;S.page=0;S.repaint();
+    S.sel={brand:en.brand,model:en.model,year:"",fam:en.famKey,hp:String(en.hp)};S.plan=null;S.page=0;S.invalidate();S.repaint();
     toast("🎲 "+en.brandName+" "+en.modelName+" · "+en.label+" "+en.hp+" ch");return;}
   if(a==="load-eng"){
     var eg=DATA.ENGINES.find(function(x){return x.key===el.getAttribute("data-key");});
-    if(eg){S.sel={brand:eg.brand,model:eg.model,year:"",fam:eg.famKey,hp:String(eg.hp)};S.plan=null;nav("#/bench");
+    if(eg){S.sel={brand:eg.brand,model:eg.model,year:"",fam:eg.famKey,hp:String(eg.hp)};S.plan=null;S.invalidate();nav("#/bench");
       toast("Véhicule chargé dans le banc","ok");}
     return;}
   if(a==="to-care"){S.plan=null;nav("#/care");return;}
@@ -916,6 +975,7 @@ document.addEventListener("click",function(e){
   if(a==="plan-txt"){if(S.plan){IO.download("plan-entretien.txt",IO.planText(S.plan),"text/plain;charset=utf-8");toast("⬇️ Plan .txt téléchargé","ok");}return;}
   if(a==="copy-all"){
     var cp=S.pageCards();
+    if(!cp.length){toast("Aucune fiche à copier","warn");return;}
     copy(cp.map(IO.cardText).join("\n\n────────\n\n")).then(function(ok){toast(ok?"📋 "+cp.length+" fiche(s) copiée(s)":"Copie indisponible",ok?"ok":"bad");});
     return;}
   if(a==="csv"){IO.exportCSV(S.currentCards());toast("⬇️ CSV téléchargé","ok");return;}
@@ -929,7 +989,7 @@ document.addEventListener("click",function(e){
   if(a==="batch"||a==="batch-go"){
     var bn=$("#batch-n");
     var n=a==="batch-go"&&bn?+bn.value:CONFIG.BATCH;
-    if(S.view!=="admin"){nav("#/admin");S.adminTab="lots";S.repaint();setTimeout(function(){S.runBatch(n,false);},220);}
+    if(S.view!=="admin"){S.adminTab="lots";nav("#/admin");setTimeout(function(){S.runBatch(n,false);},260);}
     else S.runBatch(n,false);
     return;}
   if(a==="atab"){S.adminTab=el.getAttribute("data-t");S.repaint();return;}
@@ -943,10 +1003,14 @@ document.addEventListener("click",function(e){
     toast(wasActive?"🚫 Code révoqué":"↩ Code réactivé","ok");S.renderAdminBody();return;}
   if(a==="export-json"){IO.exportJSON();toast("⬇️ Base exportée","ok");return;}
   if(a==="template"){IO.template();toast("⬇️ Gabarit téléchargé","ok");return;}
+  if(a==="free-space"){
+    var freed=Store.purge(4000000);
+    toast(freed?"🧹 Espace disque libéré":"Rien à libérer",freed?"ok":"warn");
+    S.renderAdminBody();return;}
   if(a==="reset-db"){
     if(!confirm("Réinitialiser la base sur le noyau documenté ? Les fiches générées et importées seront retirées (action annulable)."))return;
     S.resetDB();return;}
-  if(a==="forget"){Auth.forget();toast("Mémorisation d'appareil effacée","ok");return;}
+  if(a==="forget"){Auth.forget();toast("Mémorisation d'appareil effacée","ok");S.renderAdminBody();return;}
   if(a==="rerun"){toast("Tests en cours…");SelfTest.run().then(function(){
     S.repaint();
     var f=SelfTest.fails();toast(f.length?"⚠ "+f.length+" test(s) en écart":"✅ Tous les tests fonctionnels passent",f.length?"warn":"ok");});
@@ -966,8 +1030,7 @@ document.addEventListener("click",function(e){
 
 document.addEventListener("keydown",function(e){
   if(e.key==="Escape"){var d=$("#dw");if(d){d.remove();$("#scrim").hidden=true;}}
-  if(e.key==="Enter"){
-    var f=e.target.closest&&e.target.closest(".fiche");
-    if(f){App.openCard(f.getAttribute("data-id"));}
+  if(e.key==="Enter"&&e.target&&e.target.classList&&e.target.classList.contains("fiche")){
+    App.openCard(e.target.getAttribute("data-id"));
   }
 });
