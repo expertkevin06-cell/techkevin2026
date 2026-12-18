@@ -1,11 +1,10 @@
 "use strict";
-var $=function(s){return document.querySelector(s);};
-var $$=function(s){return Array.from(document.querySelectorAll(s));};
+function $(s){return document.querySelector(s);}
+function $$(s){return Array.prototype.slice.call(document.querySelectorAll(s));}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function nf(n){return Number(n||0).toLocaleString("fr-FR");}
 function hm(m){var h=Math.floor(m/60),r=m%60;return h?h+"h"+(r?String(r).padStart(2,"0"):""):r+" min";}
 function admin(){return Session.admin();}
-function tier(){return Session.tier();}
 function toast(msg,kind){
   var t=document.createElement("div");t.className="toast"+(kind?" "+kind:"");t.textContent=msg;
   document.getElementById("toasts").appendChild(t);
@@ -13,51 +12,44 @@ function toast(msg,kind){
 }
 function nav(h){if(location.hash===h)App.route();else location.hash=h;}
 function copy(txt){
-  if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(txt).then(function(){return true;}).catch(function(){return legacy();});
-  return Promise.resolve(legacy());
   function legacy(){var ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";
     document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand("copy");}catch(e){}ta.remove();return ok;}
+  if(navigator.clipboard&&navigator.clipboard.writeText)
+    return navigator.clipboard.writeText(txt).then(function(){return true;}).catch(function(){return legacy();});
+  return Promise.resolve(legacy());
 }
 
 var App={
   sel:{brand:"",model:"",year:"",fam:"",hp:""},
-  filt:{q:"",sev:[],kind:"",organs:[],sort:"sev",done:false},
+  filt:{q:"",sev:[],kind:"",organs:[],sort:"sev",done:false,region:""},
   use:{km:15000,sev:"normale",clim:"tempere"},
   page:0,view:"bench",adminTab:"lots",plan:null,notes:{},deferred:null,poll:null,busy:false,
 
   boot:function(){
     var self=this;
-    function step(p,t){var f=$("#boot-fill"),s=$("#boot-step");if(f)f.style.width=p+"%";if(s)s.textContent=t;}
-    step(10,"Noyau documentaire…");
+    this.notes=Store.read(CONFIG.K.notes,{});
     Auth.init().then(function(){
-      step(30,"Index des fiches…");return Engine.load();
-    }).then(function(){
-      step(50,"Fond marin…");Sea.start();
-      self.notes=Store.read(CONFIG.K.notes,{});
       return Session.get()?Promise.resolve():Auth.auto();
     }).then(function(){
-      step(68,"Auto-vérification…");return SelfTest.run();
-    }).then(function(){
-      step(84,"Interface…");self.route();self.startPoll();
-      step(100,"Prêt");
-      setTimeout(function(){var b=$("#boot");if(b){b.classList.add("off");setTimeout(function(){b.remove();},600);}$("#app").hidden=false;},240);
-      var fails=SelfTest.fails();
-      toast(fails.length?"⚠ "+fails.length+" contrôle(s) en écart — voir 🩺":"✅ Autocontrôle OK · "+nf(Engine.stats().total)+" fiches",fails.length?"warn":"ok");
-      if(admin()&&CONFIG.AUTO_BATCH&&Engine.stats().total<CONFIG.AUTO_TARGET)setTimeout(function(){self.runBatch(CONFIG.BATCH,true);},1200);
+      self.route();self.startPoll();
+      var f=(window.TKBoot&&TKBoot.faults())||[];
+      if(window.__TK_DEGRADED)toast("⚠ Mode dégradé — "+f.length+" défaut(s) au démarrage. Voir 🩺","warn");
+      else toast("✅ Autocontrôle OK · "+nf(Engine.stats().total)+" fiches · "+nf(DATA.ENGINES.length)+" motorisations","ok");
+      if(admin()&&CONFIG.AUTO_BATCH&&Engine.stats().total<CONFIG.AUTO_TARGET)
+        setTimeout(function(){self.runBatch(CONFIG.BATCH,true);},1500);
       window.addEventListener("hashchange",function(){self.route();});
       window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();self.deferred=e;});
       window.addEventListener("online",function(){self.net();self.pollNow();});
       window.addEventListener("offline",function(){self.net();});
     }).catch(function(e){
-      var f=$("#fatal");f.hidden=false;$("#fatal-msg").textContent=e.message||String(e);
-      var b=$("#boot");if(b)b.classList.add("off");$("#app").hidden=false;
+      toast("Erreur d'initialisation : "+e.message,"bad");
       self.route();
     });
   },
 
   startPoll:function(){var self=this;if(this.poll)clearInterval(this.poll);this.pollNow();this.poll=setInterval(function(){self.pollNow();},CONFIG.POLL);},
   pollNow:function(){
-    var self=this;if(!navigator.onLine)return;
+    var self=this;if(!navigator.onLine||!window.Bus)return;
     Bus.poll().then(function(m){
       if(!m.length)return;
       m.forEach(function(x){
@@ -97,8 +89,8 @@ var App={
     '<button class="btn sm ghost" data-a="logout">Quitter</button></header>'+
     '<nav class="nav">'+
     '<button data-a="nav" data-v="bench" class="'+A("bench")+'">🎛 Banc</button>'+
-    '<button data-a="nav" data-v="faults" class="'+A("faults")+'">⚠ Pannes & campagnes<span class="cnt">'+nf(st.total)+'</span></button>'+
-    '<button data-a="nav" data-v="care" class="'+A("care")+'">🔧 Entretien 200 000 km</button>'+
+    '<button data-a="nav" data-v="faults" class="'+A("faults")+'">⚠ Pannes<span class="cnt">'+nf(st.total)+'</span></button>'+
+    '<button data-a="nav" data-v="care" class="'+A("care")+'">🔧 Entretien</button>'+
     '<button data-a="nav" data-v="catalog" class="'+A("catalog")+'">🚗 Catalogue<span class="cnt">'+nf(st.engines)+'</span></button>'+
     (admin()?'<button data-a="nav" data-v="import" class="'+A("import")+'">📥 Import</button>':'')+
     (admin()?'<button data-a="nav" data-v="admin" class="'+A("admin")+'">🛠 Admin</button>':'')+
@@ -110,14 +102,14 @@ var App={
     var self=this;
     function rn(){return "f"+Math.random().toString(36).slice(2,9);}
     $("#app").hidden=false;
+    var regs=Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];
+      return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+'</span>';}).join("");
     $("#app").innerHTML='<main style="max-width:520px;padding-top:6vh">'+
     '<div class="card hero" style="text-align:center"><div style="font-size:2.6rem;color:var(--cyan)">⚙</div>'+
     '<h1 style="font-size:1.6rem">Tech<span style="color:var(--cyan)">Kevin2026</span></h1>'+
     '<p class="mut">Banc de diagnostic expert · '+CONFIG.Y0+'–'+CONFIG.Y1+'<br>'+
     nf(DATA.BRANDS.length)+' marques · '+nf(DATA.MODELS.length)+' modèles · '+nf(DATA.ENGINES.length)+' motorisations réelles</p>'+
-    '<div class="row" style="justify-content:center;margin-top:.6rem">'+
-    Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+'</span>';}).join("")+
-    '</div></div>'+
+    '<div class="row" style="justify-content:center;margin-top:.6rem">'+regs+'</div></div>'+
     '<div class="card"><h2>🔑 Administrateur</h2><p class="mut">Accès total : lots, import, réglages, diffusion, gestion des tiers.</p>'+
     '<label>Mot de passe administrateur</label><input id="ap" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="••••••••" spellcheck="false">'+
     '<label class="row" style="text-transform:none;letter-spacing:0;font-size:.8rem;color:var(--ink2)"><input type="checkbox" id="rem"> Mémoriser sur cet appareil</label>'+
@@ -136,14 +128,14 @@ var App={
     wipe();setTimeout(wipe,150);setTimeout(wipe,600);
     $("#la").onclick=function(){Auth.loginAdmin($("#ap").value,$("#rem").checked).then(function(ok){
       if(ok){location.hash="#/bench";self.route();toast("Session administrateur ouverte","ok");}
-      else $("#ea").innerHTML='<div class="mut" style="color:var(--bad);margin-top:.4rem">Mot de passe incorrect.</div>';});};
+      else $("#ea").innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Mot de passe incorrect.</div>';});};
     $("#ap").onkeydown=function(e){if(e.key==="Enter")$("#la").click();};
     $("#lt").onclick=function(){Auth.loginTier($("#tp").value).then(function(ok){
       if(ok){location.hash="#/bench";self.route();toast("Mode consultation","ok");}
-      else $("#et").innerHTML='<div class="mut" style="color:var(--bad);margin-top:.4rem">Mot de passe tiers incorrect.</div>';});};
+      else $("#et").innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Mot de passe tiers incorrect.</div>';});};
     $("#tp").onkeydown=function(e){if(e.key==="Enter")$("#lt").click();};
     $("#lc").onclick=function(){if(Auth.loginCode($("#tc").value)){location.hash="#/bench";self.route();toast("Accès par code validé","ok");}
-      else $("#ec").innerHTML='<div class="mut" style="color:var(--bad);margin-top:.4rem">Code invalide ou révoqué.</div>';};
+      else $("#ec").innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Code invalide ou révoqué.</div>';};
     $("#rq").onclick=function(){self.requestModal();};
     this.bind();
   },
@@ -156,7 +148,7 @@ var App={
     var sc=$("#scrim");sc.hidden=false;document.body.appendChild(d);
     d.querySelector("#rs").onclick=function(){
       var n=d.querySelector("#rn").value.trim();
-      if(!n){d.querySelector("#ro").innerHTML='<div class="mut" style="color:var(--bad)">Nom requis.</div>';return;}
+      if(!n){d.querySelector("#ro").innerHTML='<div class="mut" style="color:var(--red)">Nom requis.</div>';return;}
       var ref=Auth.request(n,d.querySelector("#rno").value.trim());
       d.querySelector("#ro").innerHTML='<div class="mut" style="color:var(--teal);margin-top:.5rem">✅ Demande transmise — référence <b>'+esc(ref)+'</b>. Gardez l\'application ouverte pour la réponse.</div>';
     };
@@ -182,6 +174,28 @@ var App={
     return Engine.sortCards(c,f.sort);
   },
 
+  filtersBlock:function(){
+    var f=this.filt;
+    return '<div class="row" style="margin-top:.5rem"><span class="mut">Sévérité</span><div class="seg" id="sev">'+
+    Object.keys(CONFIG.SEV).map(function(k){return '<button data-s="'+k+'" aria-pressed="'+(f.sev.indexOf(k)>=0)+'"><span class="sev s-'+k+'"></span>'+CONFIG.SEV[k].n+'</button>';}).join("")+'</div>'+
+    '<label class="row" style="text-transform:none;letter-spacing:0;font-size:.8rem;color:var(--ink2);margin:0"><input type="checkbox" id="f-done" '+(f.done?"checked":"")+'> Inclure les traitées</label></div>'+
+    '<div class="row" style="margin-top:.5rem"><span class="mut">Domaines</span>'+
+    DATA.ORGANS.map(function(o){var on=f.organs.indexOf(o[0])>=0;
+      return '<button class="btn sm '+(on?"":"ghost")+'" data-a="organ" data-o="'+o[0]+'" style="'+(on?"background:"+o[3]+";color:#04121f":"")+'">'+o[2]+' '+o[1]+'</button>';}).join("")+
+    (f.organs.length?'<button class="btn sm ghost" data-a="organ-clear">✕ Tous</button>':'')+'</div>';
+  },
+  sortSelect:function(){
+    var f=this.filt;
+    return '<select id="f-sort" style="max-width:170px">'+
+    [["sev","Tri sévérité"],["year","Année ↓"],["alpha","A → Z"],["src","Source"],["cost","Coût ↓"]]
+    .map(function(o){return '<option value="'+o[0]+'" '+(f.sort===o[0]?"selected":"")+'>'+o[1]+'</option>';}).join("")+'</select>';
+  },
+  kindSelect:function(){
+    var f=this.filt;
+    return '<select id="f-kind" style="max-width:190px"><option value="">Toutes natures</option>'+
+    Object.keys(CONFIG.KIND).map(function(k){return '<option value="'+k+'" '+(f.kind===k?"selected":"")+'>'+CONFIG.KIND[k]+'</option>';}).join("")+'</select>';
+  },
+
   bench:function(){
     var s=this.sel,list=this.engines(),cards=this.currentCards();
     var b=s.brand?DATA.BRANDS.find(function(x){return x.id===s.brand;}):null;
@@ -191,11 +205,12 @@ var App={
     var fams=m?Array.from(new Map(m.engines.filter(function(e){return !s.year||(e.y0<=+s.year&&e.y1>=+s.year);}).map(function(e){return [e.famKey,e];})).values()):[];
     var hps=m?m.engines.filter(function(e){return (!s.year||(e.y0<=+s.year&&e.y1>=+s.year))&&(!s.fam||e.famKey===s.fam);}):[];
     var e=list[0],crit=cards.filter(function(c){return c.sev==="critique";}).length;
-    var html='<div class="card hero"><div class="row"><h1>🎛 Banc de diagnostic expert</h1><div class="sp"></div>'+
+    var regs=Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];var n=DATA.BRANDS.filter(function(x){return x.region===k;}).length;
+      return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+' · '+n+'</span>';}).join("");
+    return '<div class="card hero"><div class="row"><h1>🎛 Banc de diagnostic expert</h1><div class="sp"></div>'+
     '<span class="pill">'+nf(Engine.stats().total)+' fiches · '+nf(DATA.ENGINES.length)+' motorisations</span></div>'+
     '<p class="mut">Corrélation stricte marque → modèle → millésime → motorisation → puissance. Les protocoles transversaux ne s\'activent que si l\'énergie et la technologie réelles correspondent.</p>'+
-    '<div class="row" style="margin-top:.6rem">'+Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];var n=DATA.BRANDS.filter(function(x){return x.region===k;}).length;
-      return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+' · '+n+'</span>';}).join("")+'</div>'+
+    '<div class="row" style="margin-top:.6rem">'+regs+'</div>'+
     '<div class="grid g5" style="margin-top:.9rem">'+
     '<div><label>1 · Marque</label><select id="s-brand"><option value="">Toutes les marques</option>'+
     DATA.BRANDS.slice().sort(function(a,c){return a.name.localeCompare(c.name);}).map(function(x){return '<option value="'+x.id+'" '+(s.brand===x.id?"selected":"")+'>'+DATA.REGIONS[x.region].flag+' '+esc(x.name)+'</option>';}).join("")+'</select></div>'+
@@ -210,7 +225,6 @@ var App={
     '<div class="row" style="margin-top:.7rem"><button class="btn ghost sm" data-a="reset-sel">↺ Nouvelle recherche</button>'+
     '<button class="btn ghost sm" data-a="rand">🎲 Véhicule au hasard</button>'+
     (this.ready()?'<button class="btn sm" data-a="to-care">🔧 Plan d\'entretien</button>':'')+
-    (e?'<button class="btn ghost sm" data-a="save-view">💾 Mémoriser la vue</button>':'')+
     '<div class="sp"></div><span class="pill '+(this.ready()?"on":"")+'">'+(this.ready()?list.length+" motorisation corrélée":(list.length?list.length+" motorisation(s) — affinez":"aucune sélection"))+'</span></div>'+
     (e?'<div class="row" style="margin-top:.6rem"><span class="tag c">'+esc(e.brandName)+' '+esc(e.modelName)+'</span>'+
       '<span class="tag">'+esc(e.label)+' · '+e.hp+' ch / '+e.kw+' kW</span><span class="tag a">'+esc(e.code)+'</span>'+
@@ -220,27 +234,16 @@ var App={
     '<div class="card"><div class="row"><h2>🔎 Recherche & filtres</h2><div class="sp"></div>'+
     '<span class="pill">'+nf(cards.length)+' résultat(s)'+(crit?" · "+crit+" critique(s)":"")+'</span></div>'+
     '<div class="row" style="margin-top:.5rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="Symptôme, organe, DTC, TSB… (sans accent : « skoda », « chaine »)" style="flex:1;min-width:240px" autocomplete="off">'+
-    '<select id="f-kind" style="max-width:190px"><option value="">Toutes natures</option>'+
-    Object.keys(CONFIG.KIND).map(function(k){return '<option value="'+k+'" '+(this.filt.kind===k?"selected":"")+'>'+CONFIG.KIND[k]+'</option>';}.bind(this)).join("")+'</select>'+
-    '<select id="f-sort" style="max-width:170px">'+
-    [["sev","Tri sévérité"],["year","Année ↓"],["alpha","A → Z"],["src","Source"],["cost","Coût ↓"]].map(function(o){return '<option value="'+o[0]+'" '+(this.filt.sort===o[0]?"selected":"")+'>'+o[1]+'</option>';}.bind(this)).join("")+'</select></div>'+
-    '<div class="row" style="margin-top:.5rem"><span class="mut">Sévérité</span><div class="seg" id="sev">'+
-    Object.keys(CONFIG.SEV).map(function(k){return '<button data-s="'+k+'" aria-pressed="'+(this.filt.sev.indexOf(k)>=0)+'"><span class="sev s-'+k+'"></span>'+CONFIG.SEV[k].n+'</button>';}.bind(this)).join("")+'</div>'+
-    '<label class="row" style="text-transform:none;letter-spacing:0;font-size:.8rem;color:var(--ink2);margin:0"><input type="checkbox" id="f-done" '+(this.filt.done?"checked":"")+'> Inclure les traitées</label></div>'+
-    '<div class="row" style="margin-top:.5rem"><span class="mut">Domaines</span>'+
-    DATA.ORGANS.map(function(o){var on=this.filt.organs.indexOf(o[0])>=0;
-      return '<button class="btn sm '+(on?"":"ghost")+'" data-a="organ" data-o="'+o[0]+'" style="'+(on?"background:"+o[3]+";color:#04121f":"")+'">'+o[2]+' '+o[1]+'</button>';}.bind(this)).join("")+
-    (this.filt.organs.length?'<button class="btn sm ghost" data-a="organ-clear">✕ Tous</button>':'')+'</div></div>'+
+    this.kindSelect()+this.sortSelect()+'</div>'+this.filtersBlock()+'</div>'+
     this.seaDock()+
     (this.ready()?this.careSummary():"")+
     '<div id="list">'+this.cardList(cards)+'</div>';
-    return html;
   },
 
   seaDock:function(){
     var c=Sea.get();
-    function ctl(k,label,min,max,step,fmt){
-      return '<div class="ctl"><label>'+label+' <output id="o-'+k+'">'+(fmt?fmt(c[k]):c[k])+'</output></label>'+
+    function ctl(k,label,min,max,step){
+      return '<div class="ctl"><label>'+label+' <output id="o-'+k+'">'+c[k]+'</output></label>'+
       '<input type="range" data-sea="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+c[k]+'"></div>';
     }
     return '<div class="card"><div class="row"><h2>🌊 Ambiance marine — réglages live</h2><div class="sp"></div>'+
@@ -309,13 +312,13 @@ var App={
       '<button class="btn sm ghost" data-a="dtc" data-code="'+esc(r.code)+'" style="margin-top:.3rem">Voir '+r.related.length+' fiche(s) liée(s)</button></div>';}).join("")+'</div>':'')+
     '<div class="card" style="margin:.7rem 0"><h3>🛠 Protocole de remise en état</h3><ol class="proto" style="margin-top:.4rem">'+
     (c.proto||[]).map(function(p){return '<li>'+esc(p)+'</li>';}).join("")+'</ol></div>'+
-    '<div class="grid g3"><div class="card stat"><b>'+nf(c.cost||0)+' €</b><span>Estimation pièces + MO</span></div>'+
+    '<div class="grid g3"><div class="card stat"><b>'+nf(c.cost||0)+' €</b><span>Pièces + MO</span></div>'+
     '<div class="card stat"><b>'+hm(c.hours||0)+'</b><span>Temps atelier</span></div>'+
     '<div class="card stat"><b>'+(c.dtc||[]).length+'</b><span>DTC liés</span></div></div>'+
     '<div class="card"><h3>📦 Pièces à prévoir</h3><p style="font-size:.88rem;margin-top:.3rem">'+esc(c.parts||"Selon diagnostic")+'</p>'+
     '<p class="mut" style="margin-top:.4rem">Source : '+esc(c.src)+' · Confirmer l\'éligibilité au VIN avant intervention.</p></div>'+
     '<div class="row" style="margin-top:.6rem">'+
-    '<button class="btn '+(done?"ghost":"ok")+'" data-a="done" data-id="'+esc(c.id)+'">'+(done?"↩ Rouvrir":"✓ Marquer traitée")+'</button>'+
+    (admin()?'<button class="btn '+(done?"ghost":"ok")+'" data-a="done" data-id="'+esc(c.id)+'">'+(done?"↩ Rouvrir":"✓ Marquer traitée")+'</button>':'')+
     '<button class="btn ghost" data-a="copy-card" data-id="'+esc(c.id)+'">📋 Copier</button>'+
     '<button class="btn ghost" data-a="pdf-card" data-id="'+esc(c.id)+'">📄 PDF</button></div>';
     var sc=$("#scrim");sc.hidden=false;document.body.appendChild(d);
@@ -339,9 +342,7 @@ var App={
     Store.write(CONFIG.K.notes,this.notes);
     toast(this.notes[id].done?"✓ Fiche marquée traitée":"↩ Fiche rouverte","ok");
   },
-  refreshList:function(){
-    var l=$("#list");if(l)l.innerHTML=this.cardList(this.currentCards());
-  },
+  refreshList:function(){var l=$("#list");if(l)l.innerHTML=this.cardList(this.currentCards());},
 
   careSummary:function(){
     var e=this.engines()[0];if(!e)return "";
@@ -360,7 +361,7 @@ var App={
     var e=this.engines()[0];
     if(!e)return '<div class="card empty"><div class="ico">🔧</div><p>Sélectionnez un véhicule complet dans le banc pour générer son plan d\'entretien.</p>'+
       '<button class="btn" data-a="nav" data-v="bench" style="margin-top:.7rem">🎛 Aller au banc</button></div>'+this.seaDock();
-    var p=this.plan||Engine.plan(e,this.use);this.plan=p;
+    var p=Engine.plan(e,this.use);this.plan=p;
     var rail=p.schedule.map(function(s){
       var pos=Math.min(100,(s.km/200000)*100);
       var cls=s.crit?"crit":(s.cost>=400?"maj":"");
@@ -399,7 +400,7 @@ var App={
     (p.revs.length?'<div class="card"><h2>📐 Intervalles révisés documentés</h2>'+
       p.revs.map(function(r){return '<div class="step mid"><div class="row" style="justify-content:space-between"><b>'+esc(r[0])+'</b>'+
       '<span class="tag a">'+nf(r[1])+' → '+nf(r[2])+' km</span></div><p class="mut" style="margin-top:.3rem">'+esc(r[5])+' · '+esc(r[6])+
-      ' · '+(r[3])+' → '+(r[4])+' mois</p></div>';}).join("")+'</div>':'')+
+      ' · '+r[3]+' → '+r[4]+' mois</p></div>';}).join("")+'</div>':'')+
     '<div class="card"><h2>🧾 Détail par échéance ('+p.schedule.length+')</h2>'+steps+
     '<p class="mut" style="margin-top:.8rem">Estimations indicatives pièces + main-d\'œuvre. Intervalles et références à confirmer au VIN et au carnet constructeur.</p></div>'+
     this.seaDock();
@@ -411,16 +412,7 @@ var App={
     '<span class="pill">'+nf(cards.length)+' / '+nf(Engine.stats().total)+' fiches</span></div>'+
     '<p class="mut">Recherche plein texte sans accents sur toute la base. Affinez par nature, sévérité et domaine.</p>'+
     '<div class="row" style="margin-top:.6rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="courroie humide, adblue, chaine, freinage, P0016, spring…" style="flex:1;min-width:240px" autocomplete="off">'+
-    '<select id="f-kind" style="max-width:190px"><option value="">Toutes natures</option>'+
-    Object.keys(CONFIG.KIND).map(function(k){return '<option value="'+k+'" '+(this.filt.kind===k?"selected":"")+'>'+CONFIG.KIND[k]+'</option>';}.bind(this)).join("")+'</select>'+
-    '<select id="f-sort" style="max-width:170px">'+[["sev","Tri sévérité"],["year","Année ↓"],["alpha","A → Z"],["src","Source"],["cost","Coût ↓"]].map(function(o){return '<option value="'+o[0]+'" '+(this.filt.sort===o[0]?"selected":"")+'>'+o[1]+'</option>';}.bind(this)).join("")+'</select></div>'+
-    '<div class="row" style="margin-top:.5rem"><span class="mut">Sévérité</span><div class="seg" id="sev">'+
-    Object.keys(CONFIG.SEV).map(function(k){return '<button data-s="'+k+'" aria-pressed="'+(this.filt.sev.indexOf(k)>=0)+'"><span class="sev s-'+k+'"></span>'+CONFIG.SEV[k].n+'</button>';}.bind(this)).join("")+'</div>'+
-    '<label class="row" style="text-transform:none;letter-spacing:0;font-size:.8rem;color:var(--ink2);margin:0"><input type="checkbox" id="f-done" '+(this.filt.done?"checked":"")+'> Inclure les traitées</label></div>'+
-    '<div class="row" style="margin-top:.5rem"><span class="mut">Domaines</span>'+
-    DATA.ORGANS.map(function(o){var on=this.filt.organs.indexOf(o[0])>=0;
-      return '<button class="btn sm '+(on?"":"ghost")+'" data-a="organ" data-o="'+o[0]+'" style="'+(on?"background:"+o[3]+";color:#04121f":"")+'">'+o[2]+' '+o[1]+'</button>';}.bind(this)).join("")+
-    (this.filt.organs.length?'<button class="btn sm ghost" data-a="organ-clear">✕ Tous</button>':'')+'</div></div>'+
+    this.kindSelect()+this.sortSelect()+'</div>'+this.filtersBlock()+'</div>'+
     '<div id="list">'+this.cardList(cards)+'</div>'+this.seaDock();
   },
 
@@ -432,14 +424,15 @@ var App={
       return DATA.norm(e.brandName+" "+e.modelName+" "+e.label+" "+e.code+" "+e.fuel+" "+e.seg).indexOf(q)>=0;
     });
     var page=list.slice(this.page*CONFIG.PAGE,(this.page+1)*CONFIG.PAGE),pages=Math.max(1,Math.ceil(list.length/CONFIG.PAGE));
+    var regs=Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];
+      var n=DATA.ENGINES.filter(function(e){return e.region===k;}).length;
+      return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+' · '+n+'</span>';}).join("");
     return '<div class="card hero"><div class="row"><h1>🚗 Catalogue motorisations</h1><div class="sp"></div>'+
     '<span class="pill">'+nf(list.length)+' / '+nf(DATA.ENGINES.length)+' motorisations</span></div>'+
     '<div class="row" style="margin-top:.6rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="Marque, modèle, code moteur, énergie… (sans accent)" style="flex:1;min-width:240px" autocomplete="off">'+
     '<select id="f-region" style="max-width:200px"><option value="">Toutes régions</option>'+
     Object.keys(DATA.REGIONS).map(function(k){return '<option value="'+k+'" '+(reg===k?"selected":"")+'>'+DATA.REGIONS[k].flag+' '+DATA.REGIONS[k].n+'</option>';}).join("")+'</select></div>'+
-    '<div class="row" style="margin-top:.5rem">'+Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];
-      var n=DATA.ENGINES.filter(function(e){return e.region===k;}).length;
-      return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+' · '+n+'</span>';}).join("")+'</div></div>'+
+    '<div class="row" style="margin-top:.5rem">'+regs+'</div></div>'+
     '<div class="card"><div class="scroll"><table><thead><tr><th>Marque</th><th>Modèle</th><th>Motorisation</th><th>Énergie</th><th>Puissance</th><th>Code</th><th>Distribution</th><th>Années</th></tr></thead><tbody>'+
     page.map(function(e){var r=DATA.REGIONS[e.region];
       return '<tr class="hit" data-a="load-eng" data-key="'+esc(e.key)+'"><td><span style="color:'+r.c+'">'+r.flag+'</span> '+esc(e.brandName)+'</td>'+
@@ -507,4 +500,318 @@ var App={
       el.innerHTML='<div class="card"><h2>⚡ Génération par lots de 20 000 fiches</h2>'+
       '<p class="mut">Chaque lot étend la base corrélée : motorisation réelle × organe × mode de défaillance, avec DTC liés, symptômes, protocole de remise en état, pièces, temps et coût. Les fiches sont persistées en IndexedDB et survivent hors ligne.</p>'+
       '<div class="grid g3" style="margin-top:.7rem">'+
-      '<div class="card stat" style="margin:0"><b>'+nf(st.total)+'</b><span>Fiches en base</span
+      '<div class="card stat" style="margin:0"><b>'+nf(st.total)+'</b><span>Fiches en base</span></div>'+
+      '<div class="card stat" style="margin:0"><b>'+meta.batches+'</b><span>Lots générés</span></div>'+
+      '<div class="card stat" style="margin:0"><b>'+nf(meta.next||0)+'</b><span>Index suivant</span></div></div>'+
+      '<div class="grid g3" style="margin-top:.6rem">'+
+      '<div class="card stat" style="margin:0"><b>'+nf(st.seed+st.rule)+'</b><span>Noyau documenté</span></div>'+
+      '<div class="card stat" style="margin:0"><b>'+nf(st.gen)+'</b><span>Fiches générées</span></div>'+
+      '<div class="card stat" style="margin:0"><b>'+nf(st.custom)+'</b><span>Fiches importées</span></div></div>'+
+      '<div class="row" style="margin-top:.8rem"><label style="margin:0">Taille du lot</label>'+
+      '<select id="batch-n" style="max-width:180px"><option value="20000">20 000 fiches</option><option value="40000">40 000 fiches</option><option value="60000">60 000 fiches</option><option value="5000">5 000 (test)</option></select>'+
+      '<button class="btn warn" data-a="batch-go" '+(this.busy?"disabled":"")+'>⚡ Lancer le lot</button></div>'+
+      '<div id="batch-prog" style="margin-top:.7rem"></div></div>'+
+      '<div class="card"><h2>🧬 Répartition du noyau</h2><div class="scroll" style="margin-top:.5rem"><table><thead><tr><th>Origine</th><th>Fiches</th><th>Description</th></tr></thead><tbody>'+
+      '<tr><td><span class="tag c">Documenté</span></td><td>'+nf(st.seed)+'</td><td>Campagnes, rappels et TSB réels sourcés (Rappel Conso, Safety Gate, NHTSA, KBA, constructeur)</td></tr>'+
+      '<tr><td><span class="tag v">Transversal</span></td><td>'+nf(st.rule)+'</td><td>Protocoles atelier par organe × énergie, activés seulement si la technologie correspond</td></tr>'+
+      '<tr><td><span class="tag a">Généré</span></td><td>'+nf(st.gen)+'</td><td>Corrélation motorisation réelle × mode de défaillance, par lots de 20 000</td></tr>'+
+      '<tr><td><span class="tag g">Importé</span></td><td>'+nf(st.custom)+'</td><td>Fiches issues de vos imports multi-format</td></tr>'+
+      '</tbody></table></div></div>';
+      var go=el.querySelector("[data-a=batch-go]");
+      if(go)go.onclick=function(){var n=+($("#batch-n")||{}).value||CONFIG.BATCH;App.runBatch(n,false);};
+      return;
+    }
+    if(this.adminTab==="tiers"){
+      var reqs=Auth.requests(),tiers=Auth.tiers();
+      el.innerHTML='<div class="card"><h2>👥 Demandes d\'accès ('+reqs.length+')</h2>'+
+      (reqs.length?'<div class="scroll" style="margin-top:.5rem"><table><thead><tr><th>Réf</th><th>Nom</th><th>Usage</th><th>Statut</th><th>Action</th></tr></thead><tbody>'+
+      reqs.map(function(r){
+        var badge=r.status==="granted"?'<span class="tag g">accordé</span>':r.status==="denied"?'<span class="tag r">refusé</span>':'<span class="tag a">en attente</span>';
+        var act=r.status==="pending"?'<button class="btn sm ok" data-a="grant" data-ref="'+esc(r.ref)+'">✓ Accorder</button> <button class="btn sm bad" data-a="deny" data-ref="'+esc(r.ref)+'">✕ Refuser</button>':(r.code?'<span class="code">'+esc(r.code)+'</span>':'—');
+        return '<tr><td class="code">'+esc(r.ref)+'</td><td>'+esc(r.name)+'</td><td class="mut">'+esc(r.note||"—")+'</td><td>'+badge+'</td><td>'+act+'</td></tr>';
+      }).join("")+'</tbody></table></div>':'<p class="mut">Aucune demande.</p>')+'</div>'+
+      '<div class="card"><h2>🎟 Codes tiers ('+tiers.length+')</h2>'+
+      (tiers.length?'<table style="margin-top:.5rem"><thead><tr><th>Code</th><th>Nom</th><th>État</th><th>Action</th></tr></thead><tbody>'+
+      tiers.map(function(t){return '<tr><td class="code">'+esc(t.code)+'</td><td>'+esc(t.name)+'</td>'+
+      '<td>'+(t.active?'<span class="tag g">actif</span>':'<span class="tag r">révoqué</span>')+'</td>'+
+      '<td><button class="btn sm '+(t.active?"bad":"ghost")+'" data-a="revoke" data-code="'+esc(t.code)+'">'+(t.active?"Révoquer":"Réactiver")+'</button></td></tr>';}).join("")+'</tbody></table>'
+      :'<p class="mut">Aucun code émis.</p>')+'</div>';
+      return;
+    }
+    if(this.adminTab==="data"){
+      el.innerHTML='<div class="card"><h2>🗄 Données & sauvegarde</h2>'+
+      '<p class="mut">Export complet de la base (catalogue + fiches + DTC + plans), export CSV des fiches courantes, réinitialisation sur le noyau documenté.</p>'+
+      '<div class="row" style="margin-top:.7rem"><button class="btn" data-a="export-json">⬇️ Export JSON complet</button>'+
+      '<button class="btn ghost" data-a="csv">⬇️ Export CSV fiches</button>'+
+      '<button class="btn ghost" data-a="template">⬇️ Gabarit d\'import</button>'+
+      '<button class="btn bad" data-a="reset-db">🗑 Réinitialiser la base</button></div>'+
+      '<div class="grid g3" style="margin-top:.8rem">'+
+      '<div class="card stat" style="margin:0"><b>'+nf(st.brands)+'</b><span>Marques</span></div>'+
+      '<div class="card stat" style="margin:0"><b>'+nf(st.models)+'</b><span>Modèles</span></div>'+
+      '<div class="card stat" style="margin:0"><b>'+nf(st.engines)+'</b><span>Motorisations</span></div></div>'+
+      '<div class="grid g3" style="margin-top:.6rem">'+
+      '<div class="card stat" style="margin:0"><b>'+nf(st.dtc)+'</b><span>Codes DTC</span></div>'+
+      '<div class="card stat" style="margin:0"><b>'+DATA.ORGANS.length+'</b><span>Domaines</span></div>'+
+      '<div class="card stat" style="margin:0"><b>'+DATA.REVISE.length+'</b><span>Intervalles révisés</span></div></div></div>'+
+      '<div class="card"><h2>🔐 Session</h2><p class="mut">Mot de passe administrateur unique, étanche au mode tiers. La mémorisation d\'appareil peut être effacée à tout moment.</p>'+
+      '<button class="btn ghost" data-a="forget" style="margin-top:.6rem">Oublier cet appareil</button></div>';
+      return;
+    }
+    if(this.adminTab==="audit"){
+      var log=Store.read(CONFIG.K.audit,[]);
+      el.innerHTML='<div class="card"><h2>📜 Journal d\'audit ('+log.length+')</h2>'+
+      (log.length?'<div class="scroll" style="margin-top:.5rem"><table><thead><tr><th>Date</th><th>Rôle</th><th>Action</th><th>Détail</th></tr></thead><tbody>'+
+      log.slice(0,200).map(function(x){return '<tr><td class="mut">'+new Date(x.t).toLocaleString("fr-FR")+'</td><td>'+esc(x.u)+'</td>'+
+      '<td><span class="tag c">'+esc(x.a)+'</span></td><td class="mut">'+esc(x.d)+'</td></tr>';}).join("")+'</tbody></table></div>'
+      :'<p class="mut">Journal vide.</p>')+'</div>';
+      return;
+    }
+  },
+
+  runBatch:function(n,silent){
+    if(this.busy){toast("Un lot est déjà en cours","warn");return;}
+    if(!admin()){toast("🔒 Réservé à l'administrateur","bad");return;}
+    var self=this;this.busy=true;
+    var host=$("#batch-prog");
+    if(!host){
+      var c=document.createElement("div");c.className="card";c.id="batch-floating";
+      c.innerHTML='<h2>⚡ Génération en cours</h2><div id="batch-prog"></div>';
+      var main=document.querySelector("main");if(main)main.insertBefore(c,main.firstChild);
+      host=$("#batch-prog");
+    }
+    if(host)host.innerHTML='<div class="bar"><i id="bp"></i></div><p class="mut" id="bt" style="margin-top:.4rem">Démarrage…</p>';
+    if(!silent)toast("⚡ Lot de "+nf(n)+" fiches lancé","ok");
+    Engine.batch(n,function(done,total){
+      var b=$("#bp"),t=$("#bt");
+      if(b)b.style.width=Math.round(done/total*100)+"%";
+      if(t)t.textContent=nf(done)+" / "+nf(total)+" fiches corrélées et persistées…";
+    }).then(function(r){
+      self.busy=false;
+      var t=$("#bt");if(t)t.textContent="✅ "+nf(r.made)+" fiches ajoutées · base totale "+nf(r.total)+" · lot n°"+r.batches;
+      var b=$("#bp");if(b)b.style.width="100%";
+      toast("✅ Lot terminé · "+nf(r.total)+" fiches en base","ok");
+      var fl=$("#batch-floating");if(fl)setTimeout(function(){fl.remove();},2500);
+      if(self.view==="admin")self.renderAdminBody();
+      else self.refreshList();
+    }).catch(function(e){
+      self.busy=false;
+      var t=$("#bt");if(t)t.textContent="❌ "+e.message;
+      toast("❌ Lot interrompu : "+e.message,"bad");
+    });
+  },
+
+  diagView:function(){
+    var boot=(window.TKBoot&&TKBoot.report())||[];
+    var fails=boot.filter(function(r){return r.level==="fail";});
+    var warns=boot.filter(function(r){return r.level==="warn";});
+    var rows=SelfTest.last();
+    function block(title,list,empty){
+      if(!list.length)return '<div class="card"><h2>'+title+'</h2><p class="mut">'+empty+'</p></div>';
+      return '<div class="card"><h2>'+title+'</h2><div style="margin-top:.5rem">'+list.map(function(r){
+        var lvl=r.level||(r.ok?"ok":"fail");
+        var name=r.module||r.name,msg=r.message||"",where=r.where||r.detail||"";
+        return '<div class="dr '+lvl+'"><span class="di">'+(lvl==="fail"?"✕":lvl==="warn"?"!":"✓")+'</span>'+
+        '<div class="dc"><div class="dm"><b>'+esc(name)+'</b> — '+esc(msg)+'</div>'+
+        (where?'<code class="dw">'+esc(where)+'</code>':'')+'</div></div>';
+      }).join("")+'</div></div>';
+    }
+    return '<div class="card hero"><div class="row"><h1>🩺 Auto-vérification</h1><div class="sp"></div>'+
+    '<span class="pill '+(fails.length?"off":warns.length?"":"on")+'">'+(fails.length?fails.length+" défaut(s)":warns.length?warns.length+" alerte(s)":"tout conforme")+'</span></div>'+
+    '<p class="mut">Contrôle du chargement des modules, des contrats d\'interface, de la corrélation inter-fichiers et des fonctions métier. Les emplacements fautifs sont indiqués sous la forme fichier:ligne:colonne.</p>'+
+    '<div class="row" style="margin-top:.7rem"><button class="btn" data-a="rerun">↻ Relancer les tests fonctionnels</button>'+
+    '<button class="btn ghost" data-a="boot-report">📋 Copier le rapport de boot</button>'+
+    '<button class="btn ghost" data-a="show-boot">🧬 Revoir le diagnostic de boot</button>'+
+    '<button class="btn ghost" data-a="purge">🧹 Purger cache + SW</button></div></div>'+
+    block("🧬 Chargement & corrélation inter-fichiers",boot,"Rapport de boot indisponible.")+
+    block("⚙ Tests fonctionnels",rows,"Lancez les tests pour remplir ce tableau.")+
+    '<div class="card"><h2>📊 État de la base</h2><div class="grid g3" style="margin-top:.5rem">'+
+    '<div class="card stat" style="margin:0"><b>'+nf(Engine.stats().total)+'</b><span>Fiches</span></div>'+
+    '<div class="card stat" style="margin:0"><b>'+nf(DATA.ENGINES.length)+'</b><span>Motorisations</span></div>'+
+    '<div class="card stat" style="margin:0"><b>'+nf(Object.keys(DATA.DTC).length)+'</b><span>Codes DTC</span></div></div>'+
+    '<p class="mut" style="margin-top:.5rem">Version '+CONFIG.VERSION+' · noyau '+nf(Engine.stats().seed+Engine.stats().rule)+' fiches documentées · '+
+    Engine.stats().batches+' lot(s) généré(s) · '+(Store.ok?"stockage persistant":"stockage mémoire (non persistant)")+'</p></div>';
+  },
+
+  bind:function(){
+    var self=this;
+    var q=$("#q");
+    if(q)q.oninput=function(){self.filt.q=q.value;self.page=0;
+      if(self.view==="catalog"){var m=document.querySelector("main");if(m){m.innerHTML=self.catalog();self.bind();}}
+      else self.refreshList();};
+    var fk=$("#f-kind");if(fk)fk.onchange=function(){self.filt.kind=fk.value;self.page=0;self.refreshList();};
+    var fs=$("#f-sort");if(fs)fs.onchange=function(){self.filt.sort=fs.value;self.page=0;self.refreshList();};
+    var fd=$("#f-done");if(fd)fd.onchange=function(){self.filt.done=fd.checked;self.page=0;self.refreshList();};
+    var fr=$("#f-region");if(fr)fr.onchange=function(){self.filt.region=fr.value;self.page=0;var m=document.querySelector("main");if(m){m.innerHTML=self.catalog();self.bind();}};
+    var sev=$("#sev");
+    if(sev)sev.querySelectorAll("button").forEach(function(b){
+      b.onclick=function(){var s=b.getAttribute("data-s"),i=self.filt.sev.indexOf(s);
+        if(i>=0)self.filt.sev.splice(i,1);else self.filt.sev.push(s);
+        b.setAttribute("aria-pressed",String(i<0));self.page=0;self.refreshList();};
+    });
+    ["brand","model","year","fam","hp"].forEach(function(k){
+      var el=$("#s-"+k);if(!el)return;
+      el.onchange=function(){
+        self.sel[k]=el.value;
+        if(k==="brand"){self.sel.model="";self.sel.year="";self.sel.fam="";self.sel.hp="";}
+        if(k==="model"){self.sel.year="";self.sel.fam="";self.sel.hp="";}
+        if(k==="year"){self.sel.fam="";self.sel.hp="";}
+        if(k==="fam"){self.sel.hp="";}
+        self.plan=null;self.page=0;
+        var m=document.querySelector("main");if(m){m.innerHTML=self.bench();self.bind();}
+      };
+    });
+    ["km","sev","clim"].forEach(function(k){
+      var el=$("#u-"+k);if(!el)return;
+      el.onchange=function(){
+        self.use[k]=k==="km"?Math.max(1000,Math.min(100000,+el.value||15000)):el.value;
+        self.plan=null;
+        var m=document.querySelector("main");if(m){m.innerHTML=self.careView();self.bind();}
+      };
+    });
+    $$("[data-sea]").forEach(function(el){
+      var k=el.getAttribute("data-sea");
+      var handler=function(){
+        var v=el.type==="range"?+el.value:+el.value;
+        Sea.set(k,v);
+        var o=$("#o-"+k);if(o)o.textContent=(k==="quality")?(v>=1?"haute":"éco"):v;
+      };
+      el.oninput=handler;el.onchange=handler;
+    });
+    var drop=$("#drop"),file=$("#file");
+    if(drop&&file){
+      drop.onclick=function(){file.click();};
+      drop.onkeydown=function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();file.click();}};
+      ["dragenter","dragover"].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.add("over");});});
+      ["dragleave","drop"].forEach(function(ev){drop.addEventListener(ev,function(){drop.classList.remove("over");});});
+      drop.addEventListener("drop",function(e){e.preventDefault();var f=e.dataTransfer.files[0];if(f)self.doImport(f);});
+      file.onchange=function(){var f=file.files[0];if(f)self.doImport(f);file.value="";};
+    }
+    if(this.view==="admin")this.renderAdminBody();
+  },
+
+  doImport:function(file){
+    var out=$("#imp-out");
+    if(out)out.innerHTML='<div class="mut">⏳ Analyse de '+esc(file.name)+'…</div>';
+    IO.importFile(file).then(function(r){
+      if(!r.ok){if(out)out.innerHTML='<div class="mut" style="color:var(--red)">❌ '+esc(r.error)+'</div>';toast("Import échoué","bad");return;}
+      if(out)out.innerHTML='<div class="mut" style="color:var(--teal)">✅ '+esc(r.format)+' · +'+r.added+' fiche(s) · '+r.merged+' fusion(s) · '+
+        r.engines+' motorisation(s) détectée(s)</div>';
+      toast("✅ Import : +"+r.added+" fiches","ok");
+      var m=document.querySelector("main");if(m){m.innerHTML=App.importView();App.bind();}
+    }).catch(function(e){
+      if(out)out.innerHTML='<div class="mut" style="color:var(--red)">❌ '+esc(e.message)+'</div>';
+      toast("Import échoué : "+e.message,"bad");
+    });
+  }
+};
+
+/* ── délégation globale des clics ── */
+document.addEventListener("click",function(e){
+  var el=e.target.closest("[data-a]");if(!el)return;
+  var a=el.getAttribute("data-a"),S=App;
+  if(a==="nav"){nav("#/"+el.getAttribute("data-v"));return;}
+  if(a==="logout"){Auth.logout();location.hash="";S.route();toast("Session fermée");return;}
+  if(a==="install"){
+    if(S.deferred){S.deferred.prompt();S.deferred.userChoice.then(function(r){toast(r.outcome==="accepted"?"📥 Installation lancée":"Installation annulée");S.deferred=null;});}
+    else toast("Menu du navigateur → « Installer l'application » / « Ajouter à l'écran d'accueil »");
+    return;}
+  if(a==="share"){
+    var url=location.origin+location.pathname;
+    if(navigator.share)navigator.share({title:CONFIG.APP,url:url}).catch(function(){});
+    else copy(url).then(function(ok){toast(ok?"🔗 Lien copié":"Partage indisponible",ok?"ok":"bad");});
+    return;}
+  if(a==="open"){S.openCard(el.getAttribute("data-id"));return;}
+  if(a==="organ"){
+    var o=el.getAttribute("data-o"),i=S.filt.organs.indexOf(o);
+    if(i>=0)S.filt.organs.splice(i,1);else S.filt.organs.push(o);
+    S.page=0;var m=document.querySelector("main");
+    if(m){m.innerHTML=(S.view==="faults"?S.faultsView():S.bench());S.bind();}
+    return;}
+  if(a==="organ-clear"){S.filt.organs=[];S.page=0;var m2=document.querySelector("main");
+    if(m2){m2.innerHTML=(S.view==="faults"?S.faultsView():S.bench());S.bind();}return;}
+  if(a==="prev"){S.page=Math.max(0,S.page-1);
+    if(S.view==="catalog"||S.view==="dtc"){var m3=document.querySelector("main");if(m3){m3.innerHTML=S.view==="catalog"?S.catalog():S.dtcView(location.hash.split("/")[2]||"");S.bind();}}
+    else S.refreshList();
+    window.scrollTo({top:0,behavior:"smooth"});return;}
+  if(a==="next"){S.page++;
+    if(S.view==="catalog"||S.view==="dtc"){var m4=document.querySelector("main");if(m4){m4.innerHTML=S.view==="catalog"?S.catalog():S.dtcView(location.hash.split("/")[2]||"");S.bind();}}
+    else S.refreshList();
+    window.scrollTo({top:0,behavior:"smooth"});return;}
+  if(a==="reset-sel"){S.sel={brand:"",model:"",year:"",fam:"",hp:""};S.plan=null;S.page=0;
+    var m5=document.querySelector("main");if(m5){m5.innerHTML=S.bench();S.bind();}toast("Sélection réinitialisée");return;}
+  if(a==="rand"){
+    var e=DATA.ENGINES[Math.floor(Math.random()*DATA.ENGINES.length)];
+    S.sel={brand:e.brand,model:e.model,year:"",fam:e.famKey,hp:String(e.hp)};S.plan=null;S.page=0;
+    var m6=document.querySelector("main");if(m6){m6.innerHTML=S.bench();S.bind();}
+    toast("🎲 "+e.brandName+" "+e.modelName+" · "+e.label+" "+e.hp+" ch");return;}
+  if(a==="load-eng"){
+    var en=DATA.ENGINES.find(function(x){return x.key===el.getAttribute("data-key");});
+    if(en){S.sel={brand:en.brand,model:en.model,year:"",fam:en.famKey,hp:String(en.hp)};S.plan=null;nav("#/bench");
+      toast("Véhicule chargé dans le banc","ok");}
+    return;}
+  if(a==="to-care"){S.plan=null;nav("#/care");return;}
+  if(a==="jump"){
+    var t=document.getElementById("km-"+el.getAttribute("data-km"));
+    if(t){t.scrollIntoView({behavior:"smooth",block:"center"});t.classList.add("flash");setTimeout(function(){t.classList.remove("flash");},1400);}
+    return;}
+  if(a==="plan-pdf"){if(S.plan){IO.planPDF(S.plan);toast("📄 PDF du plan généré","ok");}return;}
+  if(a==="plan-copy"){if(S.plan)copy(IO.planText(S.plan)).then(function(ok){toast(ok?"📋 Plan copié":"Copie indisponible",ok?"ok":"bad");});return;}
+  if(a==="plan-txt"){if(S.plan){IO.download("plan-entretien.txt",IO.planText(S.plan),"text/plain;charset=utf-8");toast("⬇️ Plan .txt téléchargé","ok");}return;}
+  if(a==="copy-all"){
+    var cards=S.currentCards().slice(S.page*CONFIG.PAGE,(S.page+1)*CONFIG.PAGE);
+    copy(cards.map(IO.cardText).join("\n\n────────\n\n")).then(function(ok){toast(ok?"📋 "+cards.length+" fiche(s) copiée(s)":"Copie indisponible",ok?"ok":"bad");});
+    return;}
+  if(a==="csv"){IO.exportCSV(S.currentCards());toast("⬇️ CSV téléchargé","ok");return;}
+  if(a==="pdf-all"){
+    var cs=S.currentCards().slice(S.page*CONFIG.PAGE,(S.page+1)*CONFIG.PAGE);
+    var secs=cs.map(function(c){return {h:c.title,lines:[CONFIG.KIND[c.kind]+" · "+CONFIG.SEV[c.sev].n+" · "+c.y0+"–"+c.y1,c.sym,"DTC : "+(c.dtc||[]).join(", ")]};});
+    IO.download("fiches.pdf","",'');
+    var blob=IO.pdf("Fiches corrélées — "+cs.length+" résultat(s)",secs);
+    var link=document.createElement("a");link.href=URL.createObjectURL(blob);link.download="techkevin2026-fiches.pdf";
+    document.body.appendChild(link);link.click();setTimeout(function(){URL.revokeObjectURL(link.href);link.remove();},600);
+    toast("📄 PDF de la page généré","ok");return;}
+  if(a==="batch"||a==="batch-go"){
+    var n=a==="batch-go"?+(($("#batch-n")||{}).value||CONFIG.BATCH):CONFIG.BATCH;
+    if(S.view!=="admin"&&admin()){nav("#/admin");S.adminTab="lots";setTimeout(function(){S.runBatch(n,false);},250);}
+    else S.runBatch(n,false);
+    return;}
+  if(a==="atab"){S.adminTab=el.getAttribute("data-t");
+    var m7=document.querySelector("main");if(m7){m7.innerHTML=S.adminView();S.bind();}return;}
+  if(a==="grant"){var r=Auth.decide(el.getAttribute("data-ref"),true);
+    toast(r?"✅ Accès accordé · code "+r.code:"Demande introuvable",r?"ok":"bad");S.renderAdminBody();return;}
+  if(a==="deny"){Auth.decide(el.getAttribute("data-ref"),false);toast("Refus notifié","warn");S.renderAdminBody();return;}
+  if(a==="revoke"){
+    var code=el.getAttribute("data-code"),t=Auth.tiers().find(function(x){return x.code===code;});
+    if(t&&t.active)Auth.revoke(code);else Auth.toggle(code);
+    toast(t&&t.active?"🚫 Code révoqué":"↩ Code réactivé","ok");S.renderAdminBody();return;}
+  if(a==="export-json"){IO.exportJSON();toast("⬇️ Base exportée","ok");return;}
+  if(a==="template"){IO.template();toast("⬇️ Gabarit téléchargé","ok");return;}
+  if(a==="reset-db"){
+    if(!confirm("Réinitialiser la base sur le noyau documenté ? Les fiches générées et importées seront supprimées."))return;
+    Engine.reset().then(function(st){toast("Base réinitialisée · "+nf(st.total)+" fiches","ok");
+      var m8=document.querySelector("main");if(m8){m8.innerHTML=S.adminView();S.bind();}});
+    return;}
+  if(a==="forget"){Auth.forget();toast("Mémorisation d'appareil effacée","ok");return;}
+  if(a==="rerun"){toast("Tests en cours…");SelfTest.run().then(function(){
+    var m9=document.querySelector("main");if(m9){m9.innerHTML=S.diagView();S.bind();}
+    var f=SelfTest.fails();toast(f.length?"⚠ "+f.length+" test(s) en écart":"✅ Tous les tests fonctionnels passent",f.length?"warn":"ok");});
+    return;}
+  if(a==="boot-report"){copy(window.TKBoot?TKBoot.text():"Rapport indisponible").then(function(ok){toast(ok?"📋 Rapport copié":"Copie indisponible",ok?"ok":"bad");});return;}
+  if(a==="show-boot"){if(window.TKBoot)TKBoot.show();return;}
+  if(a==="purge"){
+    var jobs=[];
+    if("caches" in window)jobs.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}));
+    if(navigator.serviceWorker)jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(x){x.unregister();});}));
+    Promise.all(jobs).then(function(){toast("Cache purgé — rechargement","ok");setTimeout(function(){location.reload();},700);});
+    return;}
+  if(a==="sea-reset"){Sea.reset();var mA=document.querySelector("main");
+    if(mA){mA.innerHTML=(S.view==="care"?S.careView():S.view==="catalog"?S.catalog():S.view==="faults"?S.faultsView():S.view==="admin"?S.adminView():S.view==="import"?S.importView():S.bench());S.bind();}
+    toast("Ambiance réinitialisée");return;}
+  if(a==="sea-random"){Sea.random();var mB=document.querySelector("main");
+    if(mB){mB.innerHTML=(S.view==="care"?S.careView():S.view==="catalog"?S.catalog():S.view==="faults"?S.faultsView():S.view==="admin"?S.adminView():S.view==="import"?S.importView():S.bench());S.bind();}
+    toast("🎲 Ambiance aléatoire");return;}
+  if(a==="sea-export"){Sea.exportPNG();toast("🖼 Fond exporté en PNG","ok");return;}
+});
+document.addEventListener("keydown",function(e){
+  if(e.key==="Escape"){var d=$("#dw");if(d){d.remove();$("#scrim").hidden=true;}}
+});
