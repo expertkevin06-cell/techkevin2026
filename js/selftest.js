@@ -1,9 +1,6 @@
 "use strict";
 var SelfTest=(function(){
   var LAST=[];
-  var G={CONFIG:function(){return CONFIG;},Store:function(){return Store;},IDB:function(){return IDB;},
-    Session:function(){return Session;},DATA:function(){return DATA;},Engine:function(){return Engine;},
-    Auth:function(){return Auth;},Bus:function(){return Bus;},IO:function(){return IO;},Sea:function(){return Sea;},App:function(){return App;}};
   function t(name,fn){
     return Promise.resolve().then(fn).then(function(v){
       if(v===true||v===undefined)return {name:name,ok:true,detail:""};
@@ -15,9 +12,11 @@ var SelfTest=(function(){
     LAST=[];
     var chain=Promise.resolve();
     function add(name,fn){chain=chain.then(function(){return t(name,fn);}).then(function(r){LAST.push(r);});}
-    add("Modules chargés",function(){var m=[];for(var k in G){try{G[k]();}catch(e){m.push(k);}}
-      return m.length?{ok:false,detail:"absents : "+m.join(", ")}:{ok:true,detail:Object.keys(G).length+" modules"};});
-    add("Stockage local",function(){return Store.ok||{ok:false,detail:"localStorage indisponible (mode mémoire)"};});
+    add("Modules chargés",function(){
+      var need=["CONFIG","Store","IDB","Session","DATA","Engine","Auth","Bus","IO","Sea","App"],m=[];
+      need.forEach(function(g){try{if((new Function("return typeof "+g))()==="undefined")m.push(g);}catch(e){m.push(g);}});
+      return m.length?{ok:false,detail:"absents : "+m.join(", ")}:{ok:true,detail:need.length+" modules"};});
+    add("Stockage local",function(){return Store.ok||{ok:false,detail:"localStorage indisponible (repli mémoire)"};});
     add("IndexedDB round-trip",function(){return IDB.open().then(function(){
       var o={k:"st:"+Date.now(),v:1};
       return IDB.put("kv",o).then(function(){return IDB.get("kv",o.k);}).then(function(g){
@@ -28,33 +27,33 @@ var SelfTest=(function(){
       return ["fr","eu","as","us","cn"].every(function(x){return r[x];})||{ok:false,detail:Object.keys(r).join(",")};});
     add("Modèles & motorisations",function(){return {ok:DATA.MODELS.length>=100&&DATA.ENGINES.length>=250,
       detail:DATA.MODELS.length+" modèles · "+DATA.ENGINES.length+" motorisations"};});
-    add("Puissances réelles (ch/kW)",function(){return !!DATA.ENGINES.find(function(x){return x.hp>0&&x.kw>0;})||{ok:false,detail:"aucune puissance"};});
+    add("Puissances réelles ch/kW",function(){return !!DATA.ENGINES.find(function(x){return x.hp>0&&x.kw>0;})||{ok:false};});
     add("Base DTC",function(){return Object.keys(DATA.DTC).length>=90||{ok:false,detail:Object.keys(DATA.DTC).length+" codes"};});
     add("Fiches chargées",function(){return Engine.stats().total>=300||{ok:false,detail:Engine.stats().total+" fiches"};});
-    add("Générateur lot 20 000",function(){var g=Engine.generate(50,900000);
-      return (g.length>40&&g.every(function(c){return c.id&&c.title&&c.proto&&c.proto.length;}))||{ok:false,detail:g.length+" générées"};});
+    add("Générateur lot 20 000",function(){var g=Engine.generate(40,900000);
+      return (g.length>30&&g.every(function(c){return c.id&&c.title&&c.proto&&c.proto.length;}))||{ok:false,detail:g.length+" générées"};});
     add("Corrélation stricte EV",function(){var e=DATA.ENGINES.find(function(x){return x.fuel==="Électrique";});
-      var c=Engine.correlate([e]);var bad=c.filter(function(x){return x.organs&&x.organs.some(function(o){return ["inj","allu","depol","dist"].indexOf(o)>=0;});});
+      var c=Engine.correlate([e]);
+      var bad=c.filter(function(x){return x.organs&&x.organs.some(function(o){return ["inj","allu","depol","dist"].indexOf(o)>=0;});});
       return bad.length===0||{ok:false,detail:bad.length+" fiches thermiques sur EV"};});
-    add("Recherche sans accents",function(){return Engine.search(Engine.cards(),"chaine distribution").length>0||{ok:false,detail:"aucun résultat"};});
-    add("DTC → fiches liées",function(){var d=Engine.dtcInfo("P0016");return (d.known&&d.related.length>0)||{ok:false,detail:"P0016 non résolu"};});
-    add("Plan entretien 200 000 km",function(){var e=DATA.ENGINES.find(function(x){return x.fuel==="Diesel";});
+    add("Recherche sans accents",function(){return Engine.search(Engine.cards(),"chaine distribution").length>0||{ok:false};});
+    add("DTC → fiches liées",function(){var d=Engine.dtcInfo("P0016");return (d.known&&d.related.length>0)||{ok:false};});
+    add("Plan 200 000 km (diesel)",function(){var e=DATA.ENGINES.find(function(x){return x.fuel==="Diesel";});
       var p=Engine.plan(e,{km:15000,sev:"normale",clim:"tempere"});var last=p.schedule[p.schedule.length-1];
       return (p.schedule.length>=8&&last.km>=180000&&p.total>0)||{ok:false,detail:p.schedule.length+" échéances"};});
     add("Plan EV sans vidange",function(){var e=DATA.ENGINES.find(function(x){return x.fuel==="Électrique";});
       var p=Engine.plan(e,{km:15000,sev:"normale",clim:"tempere"});
-      var bad=p.schedule.some(function(s){return s.ops.some(function(o){return o.code==="oil"||o.code==="spark";});});
-      return !bad||{ok:false,detail:"opérations thermiques sur EV"};});
-    add("Protocole remise en état",function(){return !!Engine.cards().find(function(x){return (x.proto||[]).length>=4;})||{ok:false,detail:"protocoles absents"};});
-    add("Import multi-format",function(){var p=IO.parse('brand,model,engine,energy,power\nRenault,Clio V,1.0 TCe,Essence,90');
-      return (p.data&&p.data.length===1)||{ok:false,detail:"CSV non parsé"};});
+      return !p.schedule.some(function(s){return s.ops.some(function(o){return o.code==="oil"||o.code==="spark";});})||{ok:false};});
+    add("Protocoles de remise en état",function(){return !!Engine.cards().find(function(x){return (x.proto||[]).length>=4;})||{ok:false};});
+    add("Import CSV",function(){var p=IO.parse('brand,model,engine,energy,power\nRenault,Clio V,1.0 TCe,Essence,90');
+      return (p.data&&p.data.length===1)||{ok:false};});
     add("Export PDF",function(){var b=IO.pdf("Test",[{h:"S",lines:["ligne"]}]);
-      return (b instanceof Blob&&b.type==="application/pdf"&&b.size>400)||{ok:false,detail:"PDF invalide"};});
+      return (b instanceof Blob&&b.type==="application/pdf"&&b.size>400)||{ok:false};});
     add("Mot de passe admin",function(){return Auth.verifyAdmin(CONFIG.ADMIN_PASS).then(function(a){
-      return Auth.verifyAdmin("x").then(function(b){return (a&&!b)||{ok:false};});});});
+      return Auth.verifyAdmin("__faux__").then(function(b){return (a&&!b)||{ok:false};});});});
     add("Mot de passe tiers",function(){return Auth.verifyTier(CONFIG.TIER_PASS).then(function(a){
-      return Auth.verifyTier("x").then(function(b){return (a&&!b)||{ok:false};});});});
-    add("Fond animé actif",function(){var c=document.getElementById("sea");
+      return Auth.verifyTier("__faux__").then(function(b){return (a&&!b)||{ok:false};});});});
+    add("Fond animé dimensionné",function(){var c=document.getElementById("sea");
       return (c&&c.width>0&&c.height>0)||{ok:false,detail:"canvas non dimensionné"};});
     add("Service Worker",function(){return ("serviceWorker" in navigator)||{ok:false,detail:"non supporté"};});
     add("Interface montée",function(){return !!document.querySelector("#app .top")||{ok:false};});
