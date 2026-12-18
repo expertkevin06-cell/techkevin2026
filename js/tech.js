@@ -1,10 +1,15 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
    PROPRIÉTÉ TECHNOLOGIQUE · AUTO-VÉRIFICATION D'ATTRIBUTION · MÉGA-BASE
-   L'attribution se juge sur l'IDENTITÉ de la panne (titre, symptômes,
-   pièces), jamais sur le protocole de réparation qui cite légitimement
-   d'autres technologies comme contrôles croisés.
-   Une intersection vide de détenteurs = contradiction, pas une liberté.
+   · L'attribution se juge sur l'IDENTITÉ de la panne (titre, symptômes,
+     pièces), jamais sur le protocole de réparation qui cite légitimement
+     d'autres technologies comme contrôles croisés.
+   · Les codes moteur sont appariés par séquences de tokens maximales :
+     « LEAP 3 » ne peut plus être lu aussi comme « LEAP » (collision qui
+     fabriquait de fausses contradictions de détenteurs).
+   · Une intersection vide de détenteurs = contradiction, pas une liberté.
+   · Toute fiche générée portant une technologie étrangère à sa
+     motorisation est régénérée sur place, à identifiant constant.
    ══════════════════════════════════════════════════════════════════════ */
 var Tech = (function () {
   var norm = DATA.norm;
@@ -89,16 +94,23 @@ var Tech = (function () {
     city: 1, cross: 1, sport: 1, touring: 1, limited: 1, premium: 1, urban: 1, active: 1,
     allure: 1, style: 1, line: 1, pack: 1, edition: 1, first: 1, launch: 1, single: 1,
     twin: 1, quad: 1, blue: 1, power: 1, tech: 1, type: 1, courroie: 1, humide: 1,
-    chaine: 1, tendeur: 1, allongement: 1, distribution: 1, kit: 1, galets: 1
+    chaine: 1, tendeur: 1, allongement: 1, distribution: 1, kit: 1, galets: 1, serie: 1
   };
 
-  var CODE_OWN = {};
+  /* Codes moteur : séquences de tokens, appariées par le plus long match. */
+  var CODE_SEQ = {};
   var LABEL_OWN = {};
   ENGINES.forEach(function (e) {
-    var c = norm(e.code).replace(/ /g, "");
-    if (c.length >= 2) {
-      if (!CODE_OWN[c]) CODE_OWN[c] = {};
-      CODE_OWN[c][e.brand] = 1;
+    var toks = norm(e.code).split(/\s+/).filter(Boolean);
+    if (toks.length) {
+      var first = toks[0];
+      if (!CODE_SEQ[first]) CODE_SEQ[first] = [];
+      var entry = null;
+      for (var i = 0; i < CODE_SEQ[first].length; i++) {
+        if (CODE_SEQ[first][i].toks.join(" ") === toks.join(" ")) { entry = CODE_SEQ[first][i]; break; }
+      }
+      if (!entry) { entry = { toks: toks, own: [] }; CODE_SEQ[first].push(entry); }
+      if (entry.own.indexOf(e.brand) < 0) entry.own.push(e.brand);
     }
     norm(e.label).split(/\s+/).forEach(function (w) {
       if (w.length < 4) return;
@@ -108,9 +120,31 @@ var Tech = (function () {
       LABEL_OWN[w][e.brand] = 1;
     });
   });
-  var CODES = Object.keys(CODE_OWN).map(function (c) {
-    return { c: c, short: c.length < 4, own: Object.keys(CODE_OWN[c]) };
+  Object.keys(CODE_SEQ).forEach(function (f) {
+    CODE_SEQ[f].sort(function (a, b) { return b.toks.length - a.toks.length; });
   });
+
+  function matchCodes(toks) {
+    var res = [], i = 0;
+    while (i < toks.length) {
+      var cands = CODE_SEQ[toks[i]];
+      var hit = null;
+      if (cands) {
+        for (var j = 0; j < cands.length; j++) {
+          var cd = cands[j];
+          if (i + cd.toks.length > toks.length) continue;
+          var ok = true;
+          for (var k = 0; k < cd.toks.length; k++) {
+            if (toks[i + k] !== cd.toks[k]) { ok = false; break; }
+          }
+          if (ok) { hit = cd; break; }
+        }
+      }
+      if (hit) { res.push(hit.own); i += hit.toks.length; }
+      else i++;
+    }
+    return res;
+  }
 
   function keysOf(m) { return Object.keys(m || {}); }
   /* null = aucune contrainte · [] = contradiction entre détenteurs */
@@ -132,7 +166,6 @@ var Tech = (function () {
     var hit = MEMO[key];
     if (hit) return hit;
     var t = norm(key);
-    var compact = t.replace(/ /g, "");
     var toks = t.split(/\s+/).filter(Boolean);
     var keys = [], notes = [], techOwners = [], fuels = [], organs = [];
     for (var i = 0; i < REF.length; i++) {
@@ -144,12 +177,7 @@ var Tech = (function () {
       if (r.f) fuels.push(r.f);
       if (r.o) organs.push(r.o);
     }
-    var codeOwners = [];
-    for (var j = 0; j < CODES.length; j++) {
-      var cc = CODES[j];
-      var found = cc.short ? (toks.indexOf(cc.c) >= 0) : (compact.indexOf(cc.c) >= 0);
-      if (found) codeOwners.push(cc.own);
-    }
+    var codeOwners = matchCodes(toks);
     var labelOwners = [];
     for (var k = 0; k < toks.length; k++) {
       var lo = LABEL_OWN[toks[k]];
@@ -176,11 +204,17 @@ var Tech = (function () {
     var head = i > 0 ? t.slice(0, i) : t;
     return norm(head) + "|" + norm(c.sym || "");
   }
-  function identity(c) {
-    return [c.title, c.sym, c.parts].join(" ");
-  }
-  function analyze(c) {
-    return info(c.origin === "gen" ? canon(c) : identity(c));
+  function identity(c) { return [c.title, c.sym, c.parts].join(" "); }
+  function analyze(c) { return info(c.origin === "gen" ? canon(c) : identity(c)); }
+
+  function foreignTo(i, brands) {
+    if (!Array.isArray(i.owners)) return false;
+    if (!i.owners.length) return true;
+    if (!brands || !brands.length) return false;
+    for (var q = 0; q < brands.length; q++) {
+      if (i.owners.indexOf(brands[q]) < 0) return true;
+    }
+    return false;
   }
   function allows(c, e) {
     if (c.blocked) return false;
@@ -201,8 +235,23 @@ var Tech = (function () {
     return true;
   }
 
+  /* Régénération sur place d'une fiche machine dont la technologie est
+     étrangère à sa motorisation : même identifiant, même index, mode valide. */
+  function regenerate(c) {
+    if (c.origin !== "gen") return false;
+    if (typeof c.idx !== "number") return false;
+    if (!window.Engine || typeof Engine.generate !== "function") return false;
+    var rep = Engine.generate(1, c.idx);
+    if (!rep || !rep.length) return false;
+    var id = c.id, r = rep[0];
+    for (var k in r) { if (Object.prototype.hasOwnProperty.call(r, k)) c[k] = r[k]; }
+    c.id = id;
+    c._nt = null;
+    c._hay = null;
+    return true;
+  }
+
   function sanitize(c) {
-    var i = analyze(c);
     var changed = false;
     var why = [];
     var before = {
@@ -212,6 +261,14 @@ var Tech = (function () {
       fixNote: c.fixNote,
       blockReason: c.blockReason
     };
+    var i = analyze(c);
+
+    if (foreignTo(i, c.brands) && regenerate(c)) {
+      changed = true;
+      why.push("Technologie étrangère à la motorisation · fiche régénérée sur le même index");
+      i = analyze(c);
+    }
+
     c.tech = i.keys;
     c.techNotes = i.notes;
 
@@ -385,7 +442,7 @@ var Tech = (function () {
     h.push('<div class="row"><h2>🧬 Attribution des technologies</h2><div class="sp"></div>');
     h.push('<span class="pill ' + pillCls + '">' + pillTxt + '</span>');
     h.push('<span class="pill">' + nf(a.cited) + ' fiches propriétaires</span></div>');
-    h.push('<p class="mut">L\'attribution se juge sur l\'identité de la panne — titre, symptômes, pièces — et non sur le protocole de réparation, qui cite légitimement d\'autres technologies comme contrôles croisés. Une intersection vide de détenteurs est une contradiction, jamais une liberté.</p>');
+    h.push('<p class="mut">L\'attribution se juge sur l\'identité de la panne — titre, symptômes, pièces — et non sur le protocole de réparation. Les codes moteur sont appariés par séquence maximale : « LEAP 3 » n\'est plus confondu avec « LEAP ». Une fiche machine portant une technologie étrangère est régénérée sur son propre index.</p>');
 
     h.push('<div class="grid g3" style="margin-top:.7rem">');
     h.push('<div class="card stat" style="margin:0"><b>' + nf(a.total) + '</b><span>Fiches analysées</span></div>');
@@ -557,6 +614,8 @@ var Tech = (function () {
         c.blocked = s.before.blocked;
         c.fixNote = s.before.fixNote;
         c.blockReason = s.before.blockReason;
+        c._nt = null;
+        c._hay = null;
       });
       Engine.reindex();
       state.undo = null;
