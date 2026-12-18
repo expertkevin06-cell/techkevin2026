@@ -1,20 +1,77 @@
 "use strict";
-const Store = {
-  read(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
-  write(k,v){ localStorage.setItem(k, JSON.stringify(v)); },
-  customs(){ return this.read(CONFIG.K.customs, []); },
-  addCustom(f){ const l=this.customs(); l.unshift(f); this.write(CONFIG.K.customs,l); this.audit("CREER_FICHE",f.code); },
-  updateCustom(i,f){ const l=this.customs(); l[i]=f; this.write(CONFIG.K.customs,l); this.audit("MODIF_FICHE",f.code); },
-  removeCustom(i){ const l=this.customs(); const f=l[i]; l.splice(i,1); this.write(CONFIG.K.customs,l); this.audit("SUPPR_FICHE",f?f.code:""); },
-  getOverride(k){ return this.read(CONFIG.K.overrides,{})[k]||null; },
-  setOverride(k,f){ const o=this.read(CONFIG.K.overrides,{}); o[k]=f; this.write(CONFIG.K.overrides,o); this.audit("SURCHARGE",k); },
-  isDeleted(k){ return this.read(CONFIG.K.deleted,[]).includes(k); },
-  setDeleted(k,v){ let d=this.read(CONFIG.K.deleted,[]); if(v){ if(!d.includes(k)) d.push(k); } else d=d.filter(x=>x!==k); this.write(CONFIG.K.deleted,d); },
-  audit(action,detail){ const l=this.read(CONFIG.K.audit,[]); l.unshift({ d:new Date().toISOString(), u:(Session.get()||{}).user||"anonyme", action, detail:detail||"" }); this.write(CONFIG.K.audit, l.slice(0,500)); }
-};
+const Store = (() => {
+  const mem = {};
+  const ok = (()=>{ try{ localStorage.setItem("__t","1"); localStorage.removeItem("__t"); return true; }catch(e){ return false; } })();
+  function read(k,d){ try{ const v = ok ? localStorage.getItem(k) : mem[k]; return v==null?d:JSON.parse(v); }catch(e){ return d; } }
+  function write(k,v){ try{ const s=JSON.stringify(v); if(ok) localStorage.setItem(k,s); else mem[k]=s; return true; }catch(e){ return false; } }
+  function del(k){ try{ ok?localStorage.removeItem(k):delete mem[k]; }catch(e){} }
+  function audit(a,d){
+    const l=read(CONFIG.K.audit,[]);
+    l.unshift({t:Date.now(),u:(Session.get()||{}).role||"sys",a,d:String(d==null?"":d).slice(0,160)});
+    write(CONFIG.K.audit,l.slice(0,600));
+  }
+  return {ok,read,write,del,audit,quota:ok};
+})();
+
+const IDB = (() => {
+  let p=null;
+  function open(){
+    if(p) return p;
+    p = new Promise((res,rej)=>{
+      if(!("indexedDB" in window)) return rej(new Error("IndexedDB absent"));
+      const r = indexedDB.open("techkevin2026",3);
+      r.onupgradeneeded = e => {
+        const db=e.target.result;
+        if(!db.objectStoreNames.contains("cards")) db.createObjectStore("cards",{keyPath:"id"});
+        if(!db.objectStoreNames.contains("kv"))    db.createObjectStore("kv",{keyPath:"k"});
+        if(!db.objectStoreNames.contains("events"))db.createObjectStore("events",{keyPath:"id"});
+      };
+      r.onsuccess=e=>res(e.target.result);
+      r.onerror=e=>rej(e.target.error||new Error("IDB open"));
+      r.onblocked=()=>rej(new Error("IDB bloqué"));
+    });
+    return p;
+  }
+  function run(store,mode,fn){
+    return open().then(db=>new Promise((res,rej)=>{
+      let t,out;
+      try{ t=db.transaction(store,mode); out=fn(t.objectStore(store)); }catch(e){ return rej(e); }
+      const isReq = out && typeof out==="object" && "result" in out;
+      t.oncomplete=()=>res(isReq?out.result:undefined);
+      t.onerror=e=>rej(t.error||e.target.error);
+      t.onabort=e=>rej(t.error||e.target.error||new Error("IDB abort"));
+    }));
+  }
+  function bulk(store,items,chunk){
+    chunk = chunk||1000;
+    return open().then(db=>new Promise((res,rej)=>{
+      let i=0;
+      (function next(){
+        if(i>=items.length) return res(items.length);
+        const t=db.transaction(store,"readwrite"), os=t.objectStore(store);
+        const end=Math.min(i+chunk,items.length);
+        for(;i<end;i++) os.put(items[i]);
+        t.oncomplete=()=>next();
+        t.onerror=e=>rej(t.error||e.target.error);
+      })();
+    }));
+  }
+  return {
+    open, bulk,
+    put:(s,v)=>run(s,"readwrite",o=>o.put(v)),
+    get:(s,k)=>run(s,"readonly",o=>o.get(k)),
+    all:(s)=>run(s,"readonly",o=>o.getAll()),
+    del:(s,k)=>run(s,"readwrite",o=>o.delete(k)),
+    clear:(s)=>run(s,"readwrite",o=>o.clear()),
+    count:(s)=>run(s,"readonly",o=>o.count())
+  };
+})();
+
 const Session = {
-  get(){ return Store.read(CONFIG.K.session, null); },
-  set(o){ Store.write(CONFIG.K.session, o); },
-  clear(){ localStorage.removeItem(CONFIG.K.session); },
-  role(){ const s=this.get(); return s?s.role:null; }
+  get(){ return Store.read(CONFIG.K.ses,null); },
+  set(o){ Store.write(CONFIG.K.ses,o); },
+  clear(){ Store.del(CONFIG.K.ses); },
+  role(){ const s=this.get(); return s?s.role:null; },
+  admin(){ return this.role()==="admin"; },
+  tier(){ return this.role()==="tier"; }
 };
