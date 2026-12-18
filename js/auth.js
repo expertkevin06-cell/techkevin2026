@@ -1,6 +1,7 @@
 "use strict";
 var Auth=(function(){
   var AH=null,TH=null;
+  function fnv(t){var h=5381,s=String(t);for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return "fnv"+(h>>>0).toString(16);}
   function sha(t){
     if(window.crypto&&crypto.subtle&&crypto.subtle.digest){
       return crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(t))).then(function(b){
@@ -9,8 +10,10 @@ var Auth=(function(){
     }
     return Promise.resolve(fnv(t));
   }
-  function fnv(t){var h=5381,s=String(t);for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return "fnv"+(h>>>0).toString(16);}
-  function init(){if(!AH)return sha(CONFIG.ADMIN_PASS).then(function(h){AH=h;return sha(CONFIG.TIER_PASS);}).then(function(h){TH=h;});return Promise.resolve();}
+  function init(){
+    if(AH&&TH)return Promise.resolve();
+    return sha(CONFIG.ADMIN_PASS).then(function(h){AH=h;return sha(CONFIG.TIER_PASS);}).then(function(h){TH=h;});
+  }
   function verifyAdmin(p){return init().then(function(){return sha(p);}).then(function(h){return h===AH;});}
   function verifyTier(p){return init().then(function(){return sha(p);}).then(function(h){return h===TH;});}
   function loginAdmin(p,rem){return verifyAdmin(p).then(function(ok){if(!ok)return false;
