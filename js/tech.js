@@ -1,15 +1,16 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
    PROPRIÉTÉ TECHNOLOGIQUE · AUTO-VÉRIFICATION D'ATTRIBUTION · MÉGA-BASE
-   · L'attribution se juge sur l'IDENTITÉ de la panne (titre, symptômes,
-     pièces), jamais sur le protocole de réparation qui cite légitimement
-     d'autres technologies comme contrôles croisés.
-   · Les codes moteur sont appariés par séquences de tokens maximales :
-     « LEAP 3 » ne peut plus être lu aussi comme « LEAP » (collision qui
-     fabriquait de fausses contradictions de détenteurs).
-   · Une intersection vide de détenteurs = contradiction, pas une liberté.
-   · Toute fiche générée portant une technologie étrangère à sa
-     motorisation est régénérée sur place, à identifiant constant.
+   · Attribution jugée sur l'IDENTITÉ de la panne (titre, symptômes,
+     pièces), jamais sur le protocole de réparation.
+   · Un code moteur n'est un signal de propriété que s'il est réellement
+     un code : présence d'un chiffre, ou acronyme long non linguistique.
+     « eN » (Honda) ne peut plus être lu comme le mot français « en »
+     présent dans « à-coups en charge » — cause des fausses contradictions.
+   · Codes appariés par séquence de tokens maximale : « LEAP 3 » n'est
+     jamais aussi compté comme « LEAP ».
+   · Intersection vide de détenteurs = contradiction, jamais une liberté.
+   · Fiche machine portant une technologie étrangère : régénérée sur place.
    ══════════════════════════════════════════════════════════════════════ */
 var Tech = (function () {
   var norm = DATA.norm;
@@ -96,13 +97,38 @@ var Tech = (function () {
     twin: 1, quad: 1, blue: 1, power: 1, tech: 1, type: 1, courroie: 1, humide: 1,
     chaine: 1, tendeur: 1, allongement: 1, distribution: 1, kit: 1, galets: 1, serie: 1
   };
+  var WORD = {
+    en: 1, de: 1, des: 1, le: 1, la: 1, les: 1, et: 1, ou: 1, un: 1, une: 1, du: 1,
+    dans: 1, sur: 1, avec: 1, pour: 1, par: 1, plus: 1, mode: 1, sans: 1, sous: 1,
+    vers: 1, est: 1, ses: 1, son: 1, sa: 1, aux: 1, au: 1, ce: 1, cet: 1, cette: 1,
+    ces: 1, qui: 1, que: 1, dont: 1, ne: 1, pas: 1, peu: 1, trop: 1, tres: 1, tout: 1,
+    tous: 1, toute: 1, toutes: 1, bien: 1, comme: 1, chaque: 1, entre: 1, contre: 1,
+    depuis: 1, pendant: 1, avant: 1, apres: 1, aussi: 1, autre: 1, autres: 1, leur: 1,
+    leurs: 1, meme: 1, memes: 1, moins: 1, beaucoup: 1, elle: 1, elles: 1, il: 1,
+    ils: 1, je: 1, nous: 1, vous: 1, on: 1, lors: 1, puis: 1, donc: 1, ainsi: 1,
+    huile: 1, charge: 1, pression: 1, pompe: 1, frein: 1, freins: 1, disque: 1,
+    disques: 1, liquide: 1, filtre: 1, batterie: 1, moteur: 1, boite: 1, bruit: 1,
+    fumee: 1, odeur: 1, chaud: 1, froid: 1, perte: 1, puissance: 1, essai: 1,
+    controle: 1, mesure: 1, test: 1, analyse: 1, remplacement: 1, nettoyage: 1
+  };
 
-  /* Codes moteur : séquences de tokens, appariées par le plus long match. */
+  /* Un code n'est un signal de propriété que s'il ressemble à un code. */
+  function codeSignal(toks) {
+    var joined = toks.join("");
+    if (/[0-9]/.test(joined)) return true;
+    if (toks.length !== 1) return false;
+    var w = toks[0];
+    if (w.length < 4) return false;
+    if (WORD[w]) return false;
+    if (STOP[w]) return false;
+    return true;
+  }
+
   var CODE_SEQ = {};
   var LABEL_OWN = {};
   ENGINES.forEach(function (e) {
     var toks = norm(e.code).split(/\s+/).filter(Boolean);
-    if (toks.length) {
+    if (toks.length && codeSignal(toks)) {
       var first = toks[0];
       if (!CODE_SEQ[first]) CODE_SEQ[first] = [];
       var entry = null;
@@ -114,7 +140,7 @@ var Tech = (function () {
     }
     norm(e.label).split(/\s+/).forEach(function (w) {
       if (w.length < 4) return;
-      if (STOP[w]) return;
+      if (STOP[w] || WORD[w]) return;
       if (/^[0-9]+$/.test(w)) return;
       if (!LABEL_OWN[w]) LABEL_OWN[w] = {};
       LABEL_OWN[w][e.brand] = 1;
@@ -147,7 +173,6 @@ var Tech = (function () {
   }
 
   function keysOf(m) { return Object.keys(m || {}); }
-  /* null = aucune contrainte · [] = contradiction entre détenteurs */
   function inter(sets) {
     var live = sets.filter(function (s) { return Array.isArray(s); });
     if (!live.length) return null;
@@ -192,7 +217,7 @@ var Tech = (function () {
       codes: codeOwners.length,
       labels: labelOwners.length
     };
-    if (MEMO_N > 6000) { MEMO = {}; MEMO_N = 0; }
+    if (MEMO_N > 20000) { MEMO = {}; MEMO_N = 0; }
     MEMO[key] = res;
     MEMO_N++;
     return res;
@@ -235,8 +260,6 @@ var Tech = (function () {
     return true;
   }
 
-  /* Régénération sur place d'une fiche machine dont la technologie est
-     étrangère à sa motorisation : même identifiant, même index, mode valide. */
   function regenerate(c) {
     if (c.origin !== "gen") return false;
     if (typeof c.idx !== "number") return false;
@@ -442,7 +465,7 @@ var Tech = (function () {
     h.push('<div class="row"><h2>🧬 Attribution des technologies</h2><div class="sp"></div>');
     h.push('<span class="pill ' + pillCls + '">' + pillTxt + '</span>');
     h.push('<span class="pill">' + nf(a.cited) + ' fiches propriétaires</span></div>');
-    h.push('<p class="mut">L\'attribution se juge sur l\'identité de la panne — titre, symptômes, pièces — et non sur le protocole de réparation. Les codes moteur sont appariés par séquence maximale : « LEAP 3 » n\'est plus confondu avec « LEAP ». Une fiche machine portant une technologie étrangère est régénérée sur son propre index.</p>');
+    h.push('<p class="mut">Un code moteur n\'est un signal de propriété que s\'il ressemble à un code : chiffre présent, ou acronyme long non linguistique. Le mot « en » ne peut plus être confondu avec le code Honda eN. Les codes sont appariés par séquence maximale, et toute fiche machine portant une technologie étrangère est régénérée sur son propre index.</p>');
 
     h.push('<div class="grid g3" style="margin-top:.7rem">');
     h.push('<div class="card stat" style="margin:0"><b>' + nf(a.total) + '</b><span>Fiches analysées</span></div>');
