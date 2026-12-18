@@ -2,8 +2,18 @@
 var Engine=(function(){
 var D=DATA,BRANDS=D.BRANDS,MODELS=D.MODELS,ENGINES=D.ENGINES,ORGMAP=D.ORGMAP,DTC=D.DTC,MODES=D.MODES,SEED=D.SEED,OPS=D.OPS,REVISE=D.REVISE,norm=D.norm,slug=D.slug;
 var CARDS=[],IDX=null,STATS={total:0,seed:0,rule:0,gen:0,custom:0,batches:0,dtc:0,brands:0,models:0,engines:0};
+var FAM={},TIERS={100:"Moteur exact",85:"Famille moteur",80:"Code moteur",70:"Motorisation",60:"Modèle",45:"Marque",30:"Technologie"};
 
 function rng(seed){var a=seed>>>0;return function(){a=(a+0x6D2B79F5)>>>0;var t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};}
+function familyId(e){
+  if(!e)return "";
+  if(FAM[e.key])return FAM[e.key];
+  var f=slug(e.label+"|"+e.disp+"|"+e.fuel);
+  FAM[e.key]=f;return f;
+}
+function engHay(e){return norm(e.label+" "+e.code+" "+e.fuel+" "+e.feed+" "+e.dist+" "+e.disp+" "+e.hp+"ch");}
+function uniq(a){var o={},r=[];a.forEach(function(x){if(x!=null&&!o[x]){o[x]=1;r.push(x);}});return r;}
+function bounds(a){if(!a.length)return null;return [Math.min.apply(null,a),Math.max.apply(null,a)];}
 
 function applies(o,f,md){
   var elec=f==="Électrique"||f==="Hybride"||f==="PHEV";
@@ -52,7 +62,6 @@ function protocol(o,f){
     return ["Habilitation HT : consignation véhicule, EPI, vérification absence de tension"].concat(p);
   return p;
 }
-
 function partsFor(o){
   var m={dist:"Kit distribution, tendeur, galets",inj:"Injecteurs, pompe HP, filtre",allu:"Bougies, bobines",
    turbo:"Turbo, actuateur, durites",depol:"Vanne EGR, FAP, injecteur urée, capteur NOx",
@@ -67,27 +76,54 @@ function partsFor(o){
   return m[o]||"Pièces selon diagnostic";
 }
 
+/* Résolution d'une fiche documentée contre le catalogue réel :
+   en clefs moteur exactes, familles, codes, plage de puissance et fenêtre de production. */
+function resolveSeed(s){
+  var bid=s.b?slug(s.b):null;
+  var pool=ENGINES.filter(function(e){
+    if(bid&&e.brand!==bid)return false;
+    if(s.m&&norm(e.modelName).indexOf(norm(s.m))<0)return false;
+    if(s.e&&engHay(e).indexOf(norm(s.e))<0)return false;
+    return true;
+  });
+  var scope=s.e?"engine":(s.m?"model":(s.b?"brand":"rule"));
+  if(scope!=="rule"&&!pool.length)scope=s.m?"model":(s.b?"brand":"rule");
+  return {
+    scope:scope,
+    brands:bid?[bid]:[],
+    targets:scope==="model"?uniq(pool.map(function(e){return e.model;})):[],
+    famIds:scope==="engine"?uniq(pool.map(familyId)):[],
+    engKeys:scope==="engine"?uniq(pool.map(function(e){return e.key;})):[],
+    codes:scope==="engine"?uniq(pool.map(function(e){return norm(e.code);})):[],
+    hpRange:scope==="engine"?bounds(pool.map(function(e){return e.hp;})):null,
+    prod:pool.length?bounds(pool.map(function(e){return e.y0;}))&&[Math.min.apply(null,pool.map(function(e){return e.y0;})),Math.max.apply(null,pool.map(function(e){return e.y1;}))]:null,
+    fuels:uniq(pool.map(function(e){return e.fuel;})),
+    resolved:pool.length
+  };
+}
+
 function seedCards(){
   var out=[];
   SEED.forEach(function(s,i){
-    var brands=s.b?[slug(s.b)]:BRANDS.map(function(b){return b.id;});
-    var targets=s.m?MODELS.filter(function(m){return norm(m.name).indexOf(norm(s.m))>=0;}).map(function(m){return m.id;}):[];
-    out.push({id:"SEED-"+String(i).padStart(4,"0"),origin:"seed",
-      scope:targets.length?"model":(s.e?"engine":(s.b?"brand":"rule")),
-      brands:brands,targets:targets,engPat:s.e?norm(s.e):"",
+    var r=resolveSeed(s);
+    out.push({id:"SEED-"+String(i).padStart(4,"0"),origin:"seed",scope:r.scope,
+      brands:r.brands,targets:r.targets,famIds:r.famIds,engKeys:r.engKeys,codes:r.codes,
+      hpRange:r.hpRange,prod:r.prod,fuels:r.fuels,engPat:s.e?norm(s.e):"",
       kind:s.k,sev:s.s,y0:s.y0,y1:s.y1,title:s.t,sym:s.sy,dtc:s.d||[],src:s.src,
-      organs:s.o||[],proto:s.p||[],parts:s.parts||"",cost:s.cost||0,hours:s.h||0});
+      organs:s.o||[],proto:s.p||[],parts:s.parts||"",cost:s.cost||0,hours:s.h||0,
+      vehicle:r.resolved?(s.b||"")+(s.m?" "+s.m:"")+(s.e?" · "+s.e:""):"Toutes marques"});
   });
   var FUELS=["Essence","Diesel","Hybride","Électrique"];
   Object.keys(MODES).forEach(function(o){
     MODES[o].forEach(function(md,j){
       FUELS.forEach(function(f){
         if(!applies(o,f,md))return;
-        out.push({id:"RULE-"+o+"-"+j+"-"+slug(f),origin:"rule",scope:"rule",brands:[],targets:[],engPat:"",fuel:f,
+        out.push({id:"RULE-"+o+"-"+j+"-"+slug(f),origin:"rule",scope:"rule",brands:[],targets:[],
+          famIds:[],engKeys:[],codes:[],hpRange:null,prod:null,fuels:[f],fuel:f,engPat:"",
           kind:/rupture|incendie|Takata/i.test(md[0])?"rappel":(/TSB|révis/i.test(md[0])?"tsb":"panne"),
           sev:md[3]>=4?"critique":md[3]===3?"eleve":"moyen",y0:CONFIG.Y0,y1:CONFIG.Y1,
           title:md[0]+" — "+f,sym:md[1],dtc:md[2]||[],src:"Protocole atelier transversal",
-          organs:[o],proto:protocol(o,f),parts:partsFor(o),cost:md[4]||0,hours:md[5]||0});
+          organs:[o],proto:protocol(o,f),parts:partsFor(o),cost:md[4]||0,hours:md[5]||0,vehicle:""});
       });
     });
   });
@@ -115,7 +151,9 @@ function generate(count,startIndex){
     var v=Math.floor(r()*4);
     var suffix=[""," — lot "+(1+Math.floor(idx/n))," — série "+eng.code," — "+(y0+Math.floor(r()*(y1-y0+1)))][v];
     out.push({id:"GEN-"+String(idx).padStart(7,"0"),origin:"gen",idx:idx,scope:"engine",
-      brands:[eng.brand],targets:[eng.model],engPat:norm(eng.label),famKey:eng.famKey,engKey:eng.key,fuel:fuel,
+      brands:[eng.brand],targets:[eng.model],famIds:[familyId(eng)],engKeys:[eng.key],
+      codes:[norm(eng.code)],hpRange:[eng.hp,eng.hp],prod:[eng.y0,eng.y1],fuels:[fuel],fuel:fuel,
+      engPat:norm(eng.label),famKey:familyId(eng),engKey:eng.key,
       kind:kind,sev:md[3]>=4?"critique":md[3]===3?"eleve":md[3]===2?"moyen":"info",y0:y0,y1:y1,
       title:md[0]+suffix,sym:md[1],dtc:md[2]||[],src:src,organs:[organ],proto:protocol(organ,fuel),
       parts:partsFor(organ),cost:Math.round((md[4]||0)*(0.85+r()*0.4)),hours:Math.round((md[5]||0)*(0.85+r()*0.4)),
@@ -125,23 +163,21 @@ function generate(count,startIndex){
 }
 
 function buildIndex(){
-  var byBrand={},byModel={},byFam={},byOrgan={},byDtc={},byKind={};
+  var byBrand={},byModel={},byFamId={},byKey={},byOrgan={},byDtc={},byKind={};
+  function push(map,k,c){if(!k)return;(map[k]=map[k]||[]).push(c);}
   CARDS.forEach(function(c){
-    (c.brands||[]).forEach(function(b){(byBrand[b]=byBrand[b]||[]).push(c);});
-    (c.targets||[]).forEach(function(t){(byModel[t]=byModel[t]||[]).push(c);});
-    if(c.famKey)(byFam[c.famKey]=byFam[c.famKey]||[]).push(c);
-    (c.organs||[]).forEach(function(o){(byOrgan[o]=byOrgan[o]||[]).push(c);});
-    (c.dtc||[]).forEach(function(d){(byDtc[d]=byDtc[d]||[]).push(c);});
-    (byKind[c.kind]=byKind[c.kind]||[]).push(c);
+    (c.brands||[]).forEach(function(b){push(byBrand,b,c);});
+    (c.targets||[]).forEach(function(t){push(byModel,t,c);});
+    (c.famIds||[]).forEach(function(f){push(byFamId,f,c);});
+    (c.engKeys||[]).forEach(function(k){push(byKey,k,c);});
+    (c.organs||[]).forEach(function(o){push(byOrgan,o,c);});
+    (c.dtc||[]).forEach(function(d){push(byDtc,d,c);});
+    push(byKind,c.kind,c);
   });
-  IDX={byBrand:byBrand,byModel:byModel,byFam:byFam,byOrgan:byOrgan,byDtc:byDtc,byKind:byKind};
+  IDX={byBrand:byBrand,byModel:byModel,byFamId:byFamId,byKey:byKey,byOrgan:byOrgan,byDtc:byDtc,byKind:byKind};
   return IDX;
 }
-/* Index toujours disponible : aucun appel ne peut lire un IDX null. */
-function ensureIndex(){
-  if(!IDX){ if(!CARDS.length)CARDS=seedCards(); buildIndex(); }
-  return IDX;
-}
+function ensureIndex(){if(!IDX){if(!CARDS.length)CARDS=seedCards();buildIndex();}return IDX;}
 
 function refreshStats(){
   STATS.total=CARDS.length;
@@ -159,7 +195,7 @@ function load(){
   return IDB.all("cards").then(function(stored){
     if(stored&&stored.length)CARDS=CARDS.concat(stored);
     var custom=Store.read(CONFIG.K.custom,[]);
-    if(custom.length)CARDS=CARDS.concat(custom);
+    if(custom&&custom.length)CARDS=CARDS.concat(custom);
     buildIndex();refreshStats();return STATS;
   }).catch(function(){buildIndex();refreshStats();return STATS;});
 }
@@ -176,7 +212,7 @@ function batch(count,onProgress){
     }
     var n=Math.min(chunk,count-made),cards=generate(n,start+made);
     return IDB.bulk("cards",cards,1000).catch(function(){
-      Store.write(CONFIG.K.custom,Store.read(CONFIG.K.custom,[]).concat(cards));
+      Store.write(CONFIG.K.custom,Store.read(CONFIG.K.custom,[]).concat(cards).slice(-3000));
     }).then(function(){
       CARDS=CARDS.concat(cards);made+=cards.length;
       if(onProgress)onProgress(made,count);
@@ -186,54 +222,126 @@ function batch(count,onProgress){
   return step();
 }
 
-function hits(c,e){
-  if(c.y1<e.y0||c.y0>e.y1)return false;
-  if(c.scope==="rule")return !c.fuel||c.fuel===e.fuel||(c.fuel==="Hybride"&&e.hev);
-  if((c.brands||[]).length&&c.brands.indexOf(e.brand)<0)return false;
-  if(c.scope==="brand")return true;
-  if(c.scope==="model")return (c.targets||[]).indexOf(e.model)>=0;
-  if(c.scope==="engine"){
-    if(c.engKey)return c.engKey===e.key;
-    if(c.famKey&&c.famKey!==e.famKey)return false;
-    if(c.engPat){
-      var hay=norm(e.label+" "+e.code+" "+e.fuel+" "+e.feed+" "+e.dist);
-      if(hay.indexOf(c.engPat)<0)return false;
-    }
-    if(c.fuel&&c.fuel!==e.fuel)return false;
-    return true;
+/* ═══════════ CŒUR : corrélation à 5 axes ═══════════
+   marque · modèle · millésime · motorisation (famille/code/cylindrée) · puissance
+   Chaque fiche retenue porte son niveau de précision et la justification du lien. */
+function match(c,e,ctx){
+  var y=ctx.year?+ctx.year:0, hp=ctx.hp?+ctx.hp:(e.hp||0), fam=familyId(e);
+  if(y){ if(c.y0>y||c.y1<y)return null; if(e.y0>y||e.y1<y)return null; }
+  else if(c.y1<e.y0||c.y0>e.y1)return null;
+  if(c.hpRange&&hp&&(hp<c.hpRange[0]||hp>c.hpRange[1]))return null;
+  if(ctx.fam&&c.famIds&&c.famIds.length&&c.famIds.indexOf(ctx.fam)<0&&(!c.engKeys||!c.engKeys.length))return null;
+
+  var tier=0,why=[];
+  if(c.scope==="rule"){
+    if(c.fuel&&c.fuel!==e.fuel&&!(c.fuel==="Hybride"&&e.hev))return null;
+    tier=30;why.push("Technologie "+e.fuel+" · protocole transversal");
+  }else{
+    if((c.brands||[]).length&&c.brands.indexOf(e.brand)<0)return null;
+    if((c.engKeys||[]).length&&c.engKeys.indexOf(e.key)>=0){tier=100;why.push("Motorisation exacte "+e.label+" "+e.hp+" ch ("+e.code+")");}
+    else if((c.famIds||[]).length&&c.famIds.indexOf(fam)>=0){tier=85;why.push("Famille moteur "+e.label+" · "+(e.ev?e.disp+" kWh":e.disp+" cm³"));}
+    else if((c.codes||[]).length&&c.codes.indexOf(norm(e.code))>=0){tier=80;why.push("Code moteur "+e.code);}
+    else if((c.famIds||[]).length||(c.engKeys||[]).length||(c.codes||[]).length)return null;
+    else if((c.targets||[]).length){ if(c.targets.indexOf(e.model)<0)return null; tier=60;why.push("Modèle "+e.modelName);}
+    else {tier=45;why.push("Marque "+e.brandName);}
   }
-  return false;
+  if((c.brands||[]).length&&tier>45)why.unshift("Marque "+e.brandName);
+  if((c.targets||[]).length&&tier>60)why.push("Modèle "+e.modelName);
+  if(y)why.push("Millésime "+y+" dans la plage "+c.y0+"–"+c.y1);
+  else why.push("Production moteur "+e.y0+"–"+e.y1+" ∩ fiche "+c.y0+"–"+c.y1);
+  if(c.hpRange)why.push("Puissance "+hp+" ch dans la plage "+c.hpRange[0]+"–"+c.hpRange[1]+" ch");
+  else if(hp)why.push("Puissance "+hp+" ch · fiche non restreinte en puissance");
+  if(c.prod)why.push("Fenêtre de production documentée "+c.prod[0]+"–"+c.prod[1]);
+
+  var score=tier+(y?8:0)+(c.hpRange?8:0)+(c.sev==="critique"?3:0)+(c.origin==="seed"?2:0);
+  return {score:score,tier:tier,label:TIERS[tier]||"Corrélée",reasons:why,
+    year:y||null,hp:hp||null,engine:{brand:e.brandName,model:e.modelName,label:e.label,hp:e.hp,kw:e.kw,code:e.code,fuel:e.fuel,disp:e.disp,dist:e.dist,tech:e.tech,y0:e.y0,y1:e.y1},
+    family:fam};
 }
 
-function correlate(engines){
-  var ix=ensureIndex(),seen={},out=[],list=Array.isArray(engines)?engines:(engines?[engines]:[]);
-  if(!list.length){CARDS.forEach(function(c){if(!seen[c.id]){seen[c.id]=1;out.push(c);}});return out;}
-  var rules=CARDS.filter(function(c){return c.scope==="rule";});
-  list.forEach(function(e){
-    var cand=[].concat(ix.byBrand[e.brand]||[],ix.byModel[e.model]||[],ix.byFam[e.famKey]||[],rules);
-    cand.forEach(function(c){if(!seen[c.id]&&hits(c,e)){seen[c.id]=1;out.push(c);}});
-  });
-  return out;
+function browseMatch(c,ctx){
+  var y=ctx.year?+ctx.year:0,hp=ctx.hp?+ctx.hp:0;
+  if(y&&(c.y0>y||c.y1<y))return null;
+  if(c.hpRange&&hp&&(hp<c.hpRange[0]||hp>c.hpRange[1]))return null;
+  var tier=c.scope==="rule"?30:45,why=[c.scope==="rule"?"Protocole transversal toutes marques":"Fiche applicable au périmètre courant"];
+  if(y)why.push("Millésime "+y+" dans "+c.y0+"–"+c.y1);
+  if(hp)why.push(c.hpRange?"Puissance "+hp+" ch dans "+c.hpRange[0]+"–"+c.hpRange[1]+" ch":"Puissance "+hp+" ch · fiche non restreinte");
+  return {score:tier+(y?8:0)+(c.hpRange?8:0)+(c.sev==="critique"?3:0),tier:tier,
+    label:TIERS[tier],reasons:why,year:y||null,hp:hp||null,engine:null,family:""};
 }
 
+function correlate(engines,ctx){
+  ctx=ctx||{};
+  var ix=ensureIndex(),best={},list=Array.isArray(engines)?engines:(engines?[engines]:[]);
+  function keep(c,m){
+    var cur=best[c.id];
+    if(!cur||m.score>cur.m.score||(m.score===cur.m.score&&m.tier>cur.m.tier))best[c.id]={c:c,m:m};
+  }
+  if(!ctx.brand||!list.length){
+    CARDS.forEach(function(c){var m=browseMatch(c,ctx);if(m)keep(c,m);});
+  }else{
+    var rules=CARDS.filter(function(c){return c.scope==="rule";});
+    list.forEach(function(e){
+      var fam=familyId(e);
+      var cand=[].concat(ix.byBrand[e.brand]||[],ix.byModel[e.model]||[],ix.byFamId[fam]||[],ix.byKey[e.key]||[],rules);
+      for(var i=0;i<cand.length;i++){var c=cand[i];if(best[c.id]&&best[c.id].m.tier===100)continue;var m=match(c,e,ctx);if(m)keep(c,m);}
+    });
+  }
+  return Object.keys(best).map(function(id){var r=best[id];r.c._m=r.m;return r.c;});
+}
+
+function haystack(c){
+  var years=[];for(var y=Math.max(c.y0,CONFIG.Y0);y<=Math.min(c.y1,CONFIG.Y1);y++)years.push(y);
+  var hp=c.hpRange?[c.hpRange[0]+"ch",c.hpRange[1]+"ch",c.hpRange[0]+" ch",c.hpRange[1]+" ch"]:[];
+  return norm([c.title,c.sym,c.src,c.vehicle||"",(c.dtc||[]).join(" "),
+    (c.organs||[]).map(function(o){return ORGMAP[o]?ORGMAP[o].n+" "+o:"";}).join(" "),
+    (c.proto||[]).join(" "),c.parts||"",CONFIG.KIND[c.kind]||"",CONFIG.SEV[c.sev]?CONFIG.SEV[c.sev].n:"",
+    (c.codes||[]).join(" "),(c.fuels||[]).join(" "),c.engPat||"",years.join(" "),hp.join(" "),
+    c._m&&c._m.engine?(c._m.engine.brand+" "+c._m.engine.model+" "+c._m.engine.label+" "+c._m.engine.code+" "+c._m.engine.hp+"ch"):""
+  ].join(" "));
+}
 function search(cards,q){
   var nq=norm(q);if(!nq||nq.length<2)return cards;
-  var toks=nq.split(/\s+/);
+  var toks=nq.split(/\s+/).filter(Boolean);
+  var codes=toks.filter(function(t){return /^[pbcu][0-9]{4}$/i.test(t);});
+  var years=toks.filter(function(t){return /^(19|20)[0-9]{2}$/.test(t);}).map(Number);
+  var powers=toks.filter(function(t){return /^[0-9]{2,4}ch$/.test(t);}).map(function(t){return parseInt(t,10);});
+  var rest=toks.filter(function(t){return codes.indexOf(t)<0&&years.indexOf(+t)<0&&powers.indexOf(parseInt(t,10))<0;});
   return cards.filter(function(c){
-    var hay=norm([c.title,c.sym,c.src,(c.dtc||[]).join(" "),(c.organs||[]).map(function(o){return ORGMAP[o]?ORGMAP[o].n+" "+o:"";}).join(" "),c.vehicle||"",c.parts||"",(c.proto||[]).join(" ")].join(" "));
-    return toks.every(function(t){return hay.indexOf(t)>=0;});
+    if(codes.length&&!codes.every(function(d){return (c.dtc||[]).some(function(x){return norm(x)===d;});}))return false;
+    if(years.length&&!years.every(function(y){return c.y0<=y&&c.y1>=y;}))return false;
+    if(powers.length&&!powers.every(function(p){return !c.hpRange||(p>=c.hpRange[0]&&p<=c.hpRange[1]);}))return false;
+    if(!rest.length)return true;
+    var hay=haystack(c);
+    return rest.every(function(t){return hay.indexOf(t)>=0;});
   });
 }
 
 function sortCards(cards,mode){
   var s=CONFIG.SEV,a=cards.slice();
   function sev(c){return s[c.sev]?s[c.sev].r:9;}
-  if(mode==="sev")a.sort(function(x,y){return sev(x)-sev(y)||y.y1-x.y1;});
+  function sc(c){return c._m?c._m.score:0;}
+  if(mode==="pert")a.sort(function(x,y){return sc(y)-sc(x)||sev(x)-sev(y)||y.y1-x.y1;});
+  else if(mode==="sev")a.sort(function(x,y){return sev(x)-sev(y)||sc(y)-sc(x)||y.y1-x.y1;});
   else if(mode==="year")a.sort(function(x,y){return y.y1-x.y1||sev(x)-sev(y);});
   else if(mode==="alpha")a.sort(function(x,y){return norm(x.title).localeCompare(norm(y.title));});
   else if(mode==="src")a.sort(function(x,y){return norm(x.src).localeCompare(norm(y.src));});
   else if(mode==="cost")a.sort(function(x,y){return (y.cost||0)-(x.cost||0);});
   return a;
+}
+
+function facets(cards){
+  var f={tier:{},kind:{},sev:{},organ:{},exact:0,family:0,model:0,brand:0,rule:0};
+  cards.forEach(function(c){
+    var t=c._m?c._m.tier:(c.scope==="rule"?30:45);
+    f.tier[t]=(f.tier[t]||0)+1;
+    if(t>=80)f.exact++;else if(t>=60)f.model++;else if(t>=45)f.brand++;else f.rule++;
+    if(t===85)f.family++;
+    f.kind[c.kind]=(f.kind[c.kind]||0)+1;
+    f.sev[c.sev]=(f.sev[c.sev]||0)+1;
+    (c.organs||[]).forEach(function(o){f.organ[o]=(f.organ[o]||0)+1;});
+  });
+  return f;
 }
 
 function plan(eng,use){
@@ -250,10 +358,10 @@ function plan(eng,use){
     return norm(eng.label+" "+eng.code+" "+eng.feed+" "+eng.dist).split(/\s+/).some(function(w){return w.length>3&&t.indexOf(w)>=0;})
       ||(wet&&/humide/i.test(r[0]))||(chain&&/chaîne/i.test(r[0]))||(die&&/diesel|ecoblue|dv5|tdi|dci/i.test(r[0]));
   });
-  var uniq=[];steps.concat(revs.map(function(r){return Math.round(r[2]*factor/5000)*5000;})).forEach(function(k){if(k<=200000&&uniq.indexOf(k)<0)uniq.push(k);});
-  uniq.sort(function(a,b){return a-b;});
+  var uniqKm=[];steps.concat(revs.map(function(r){return Math.round(r[2]*factor/5000)*5000;})).forEach(function(k){if(k<=200000&&uniqKm.indexOf(k)<0)uniqKm.push(k);});
+  uniqKm.sort(function(a,b){return a-b;});
   var schedule=[];
-  uniq.forEach(function(km){
+  uniqKm.forEach(function(km){
     var ops=[];
     function add(k,crit,rev){var o=OPS[k];if(o)ops.push({code:k,name:o[0],cost:o[1],min:o[2],crit:!!crit,rev:!!rev});}
     revs.filter(function(r){return Math.round(r[2]*factor/5000)*5000===km;}).forEach(function(r){
@@ -276,7 +384,7 @@ function plan(eng,use){
       if(use.clim==="chaud"&&km%40000===0)add("packcool",true);
     }else{
       var oilStep=hev?15000:(wet||/TCe|PureTech|EcoBoost/i.test(eng.label))?15000:die?20000:15000;
-      if(km%oilStep===0||km===uniq[0]){add("oil");add("oilf");}
+      if(km%oilStep===0||km===uniqKm[0]){add("oil");add("oilf");}
       if(km%30000===0)add("cab");
       if(km%60000===0)add("air");
       if(die&&km%60000===0)add("fuel",true);
@@ -331,15 +439,35 @@ function ingest(items,origin){
     if(ids[id]){merged++;return;}
     ids[id]=1;
     var c={origin:origin||"import",scope:it.scope||"brand",brands:it.brands||[],targets:it.targets||[],
+      famIds:it.famIds||[],engKeys:it.engKeys||[],codes:it.codes||[],hpRange:it.hpRange||null,
+      prod:it.prod||null,fuels:it.fuels||[],engPat:it.engPat||"",
       kind:CONFIG.KIND[it.kind]?it.kind:"panne",sev:CONFIG.SEV[it.sev]?it.sev:"moyen",
       y0:it.y0||CONFIG.Y0,y1:it.y1||CONFIG.Y1,title:it.title||"Fiche importée",sym:it.sym||"",
       dtc:it.dtc||[],src:it.src||"Import",organs:it.organs||[],proto:it.proto||[],
-      parts:it.parts||"",cost:it.cost||0,hours:it.hours||0};
+      parts:it.parts||"",cost:it.cost||0,hours:it.hours||0,vehicle:it.vehicle||""};
     for(var k in it)if(it.hasOwnProperty(k))c[k]=it[k];
     c.id=id;
     if(!CONFIG.KIND[c.kind])c.kind="panne";
     if(!CONFIG.SEV[c.sev])c.sev="moyen";
-    if(!Array.isArray(c.proto)||!c.proto.length)c.proto=protocol((c.organs&&c.organs[0])||"meca",c.fuel||"Essence");
+    /* Résolution catalogue des fiches importées : marque + modèle + motorisation + puissance */
+    if(!c.engKeys.length&&!c.famIds.length&&(c.engPat||c.targets.length)){
+      var pool=ENGINES.filter(function(e){
+        if(c.brands.length&&c.brands.indexOf(e.brand)<0)return false;
+        if(c.targets.length&&c.targets.indexOf(e.model)<0)return false;
+        if(c.engPat&&engHay(e).indexOf(c.engPat)<0)return false;
+        return true;
+      });
+      if(pool.length){
+        c.engKeys=uniq(pool.map(function(e){return e.key;}));
+        c.famIds=uniq(pool.map(familyId));
+        c.codes=uniq(pool.map(function(e){return norm(e.code);}));
+        c.hpRange=bounds(pool.map(function(e){return e.hp;}));
+        c.prod=[Math.min.apply(null,pool.map(function(e){return e.y0;})),Math.max.apply(null,pool.map(function(e){return e.y1;}))];
+        c.fuels=uniq(pool.map(function(e){return e.fuel;}));
+        if(c.engPat||c.targets.length)c.scope="engine";
+      }
+    }
+    if(!Array.isArray(c.proto)||!c.proto.length)c.proto=protocol((c.organs&&c.organs[0])||"meca",c.fuel||(c.fuels&&c.fuels[0])||"Essence");
     if(!c.parts)c.parts=partsFor((c.organs&&c.organs[0])||"meca");
     CARDS.push(c);added++;
   });
@@ -354,12 +482,10 @@ function reset(){
   });
 }
 
-/* Noyau immédiatement exploitable, avant même tout chargement IndexedDB. */
-CARDS=seedCards();
-buildIndex();
-refreshStats();
+CARDS=seedCards();buildIndex();refreshStats();
 
 return {DATA:D,load:load,batch:batch,generate:generate,correlate:correlate,search:search,sortCards:sortCards,
-  plan:plan,dtcInfo:dtcInfo,ingest:ingest,reset:reset,stats:function(){return STATS;},cards:function(){return CARDS;},
-  index:function(){return ensureIndex();},protocol:protocol,partsFor:partsFor,seedCards:seedCards,refreshStats:refreshStats};
+  facets:facets,familyId:familyId,TIERS:TIERS,plan:plan,dtcInfo:dtcInfo,ingest:ingest,reset:reset,
+  stats:function(){return STATS;},cards:function(){return CARDS;},index:function(){return ensureIndex();},
+  protocol:protocol,partsFor:partsFor,seedCards:seedCards,refreshStats:refreshStats};
 })();
