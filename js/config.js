@@ -1,16 +1,22 @@
 "use strict";
 const CONFIG = {
-  APP_NAME: "TechKevin2026",
-  VERSION: "9.0.0",
-  PACKAGE_ID: "com.kevin.techkevin2026",
-  DEFAULT_ADMIN: { user: "admin", pass: "Kevin83600" },
-  ADMIN_EMAIL: "contact@techkevin2026.fr",
-  NTFY_TOPIC: "techkevin2026-access-83600",
-  NTFY_BASE: "https://ntfy.sh",
-  YEARS: [2018,2019,2020,2021,2022,2023,2024,2025,2026,2027],
-  PAGE_SIZE: 50,
-  TOTAL_FICHES: 21000,
-  POLL_MS: 20000,
-  K: { settings:"tk_settings_v1", overrides:"tk_overrides_v1", customs:"tk_customs_v1",
-       deleted:"tk_deleted_v1", tiers:"tk_tiers_v1", audit:"tk_audit_v1", session:"tk_session_v1" }
+  APP:"TechKevin2026", VERSION:"3.0.0", SCHEMA:3,
+  Y0:2018, Y1:2027,
+  BATCH:20000, AUTO_BATCH:true, AUTO_TARGET:60000,
+  PAGE:40, POLL:20000,
+  ADMIN_PASS:"Kevin83600", TIER_PASS:"expert",
+  NTFY:"https://ntfy.sh/techkevin2026-" + (location.hostname||"local").replace(/\W/g,""),
+  REMOTE:[
+    {id:"auto-diagnostic", api:"https://api.github.com/repos/expertkevin06-cell/auto-diagnostic/contents/app.js",
+     raw:"https://raw.githubusercontent.com/expertkevin06-cell/auto-diagnostic/main/app.js"},
+    {id:"V2newprojet2026", api:"https://api.github.com/repos/expertkevin06-cell/V2newprojet2026/contents/data.js",
+     raw:"https://raw.githubusercontent.com/expertkevin06-cell/V2newprojet2026/main/data.js"}
+  ],
+  K:{
+    ses:"tk3.ses", rem:"tk3.rem", audit:"tk3.audit", tiers:"tk3.tiers", req:"tk3.req",
+    cards:"tk3.cards", meta:"tk3.meta", notes:"tk3.notes", views:"tk3.views",
+    custom:"tk3.custom", sea:"tk3.sea", hist:"tk3.hist", ext:"tk3.ext"
+  },
+  SEV:{critique:{n:"Critique",r:0},eleve:{n:"Élevé",r:1},moyen:{n:"Moyen",r:2},info:{n:"Info",r:3}},
+  KIND:{rappel:"Rappel",campagne:"Campagne",tsb:"TSB / bulletin",panne:"Panne connue"}
 };
