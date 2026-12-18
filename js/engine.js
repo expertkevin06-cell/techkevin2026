@@ -15,11 +15,12 @@ function uniq(a){var o={},r=[];a.forEach(function(x){if(x!=null&&!o[x]){o[x]=1;r
 function bounds(a){if(!a.length)return null;return [Math.min.apply(null,a),Math.max.apply(null,a)];}
 function ntext(c){if(c._nt==null)c._nt=norm((c.title||"")+" "+(c.sym||""));return c._nt;}
 function modeInfo(md){var k=md[0];if(MODE_INFO[k])return MODE_INFO[k];var i=T?T.info(md[0]+" "+md[1]):null;MODE_INFO[k]=i;return i;}
+function ownersBlock(list,brand){return Array.isArray(list)&&(!list.length||list.indexOf(brand)<0);}
 function modeOK(md,e){
   if(!T)return true;
   var i=modeInfo(md);if(!i)return true;
-  if(i.owners&&i.owners.indexOf(e.brand)<0)return false;
-  if(i.fuels&&i.fuels.indexOf(e.fuel)<0)return false;
+  if(ownersBlock(i.owners,e.brand))return false;
+  if(Array.isArray(i.fuels)&&i.fuels.length&&i.fuels.indexOf(e.fuel)<0)return false;
   return true;
 }
 function applies(o,f,md){
@@ -61,7 +62,7 @@ function fuelFilter(cards,fuel){
   return cards.filter(function(c){
     if(c.blocked&&hide)return false;
     if(!organOK(c.organs,{fuel:fuel,nt:ntext(c)}))return false;
-    if(c.ownerFuels&&c.ownerFuels.length&&c.ownerFuels.indexOf(fuel)<0)return false;
+    if(Array.isArray(c.ownerFuels)&&c.ownerFuels.length&&c.ownerFuels.indexOf(fuel)<0)return false;
     if(c.fuel&&c.fuel!==fuel&&!(c.fuel==="Hybride"&&hy))return false;
     if(c.fuels&&c.fuels.length&&c.fuels.indexOf(fuel)<0&&!(hy&&c.fuels.indexOf("Hybride")>=0))return false;
     return true;
@@ -71,7 +72,7 @@ function fuelFilter(cards,fuel){
 function protocol(o,f){
   var base={
    meca:["Relever les défauts et données gelées au diag","Contrôle visuel fuites, niveaux, durites, connectique","Mesure pression huile à chaud au manomètre mécanique","Test compression / étanchéité cylindres","Analyse huile (dilution, limaille, LDR)","Dépose partielle selon organe incriminé","Remplacement pièce + joints aux couples constructeur","Vidange normée + filtre, purge et réapprentissage","Essai routier instrumenté 30 min et relecture défauts"],
-   dist:["Écoute à froid et lecture corrélation vilebrequin / AAC","Contrôle allongement au gabarit constructeur","Inspection tendeur, guides, déphaseurs","Dépose carter / couvre-culasse selon accès","Remplacement kit complet (chaîne ou courroie + galets + tendeur)","Contrôle pompe à huile et crépine si courroie humide","Calage aux outils constructeur, serrage aux couples","Vidange normée + filtre, réapprentissage","Essai 30 min, relecture corrélation"],
+   dist:["Écoute à froid et lecture corrélation vilebrequin / AAC","Contrôle allongement au gabarit constructeur","Inspection tendeur, guides, déphaseurs","Dépose carter / couvre-culasse selon accès","Remplacement kit complet de distribution + galets + tendeur","Contrôle pompe à huile et crépine si entraînement immergé","Calage aux outils constructeur, serrage aux couples","Vidange normée + filtre, réapprentissage","Essai 30 min, relecture corrélation"],
    inj:["Lecture pression rail consigne / réel","Test débits retour injecteurs","Contrôle basse pression et filtre à carburant","Mesure résistance / isolement injecteurs","Contrôle alimentation 5 V capteur pression et faisceau","Remplacement composant hors tolérance","Codage / apprentissage injecteurs au diag","Essai en charge et relecture pression rail"],
    allu:["Compteurs de ratés par cylindre au diag","Permutation bougie / bobine entre cylindres","Mesure résistance primaire bobine, alimentation","Contrôle écartement et état bougies","Compression du cylindre concerné","Remplacement composants défectueux","Effacement et essai sous charge"],
    turbo:["Lecture suralimentation consigne / réel","Test étanchéité circuit suralimentation","Contrôle jeu axial et radial turbo","Test actionneur wastegate / géométrie variable","Contrôle contre-pression échappement et EGR","Remplacement turbo ou actuateur","Réapprentissage butées actionneur","Essai en charge instrumenté"],
@@ -90,13 +91,13 @@ function protocol(o,f){
    b12:["Test charge et capacité batterie 12 V","Mesure courant de repos après endormissement (mA)","Contrôle masses et chute de tension","Test alternateur ou DC-DC en charge","Recherche module qui ne s'endort pas","Remplacement batterie / reprise masse","Essai immobilisation 48 h"],
    b48:["Contrôle réseau 48 V et DC-DC","Test alterno-démarreur (ISG)","Mesure courant de repos","Remplacement batterie 48 V ou DC-DC","MAJ logiciel gestion énergie"],
    bhv:["Lecture SOH, delta tension cellules et températures","Contrôle isolement au mégohmmètre (procédure HT)","Inspection câblage orange et connecteurs HT","Contrôle contacteurs et circuit de précharge","Contrôle refroidissement pack (pompe, débit, purge)","Équilibrage / remplacement modules selon diagnostic","MAJ BMS, essai charge AC puis DC surveillé"],
-   charge:["Test charge AC mode 2 puis mode 3 sur autre borne","Inspection broches prise véhicule et câble","Diagnostic chargeur embarqué (OBC / ICCU)","Contrôle DC-DC et charge 12 V","Test verrouillage connecteur","Remplacement OBC / ICCU / verrou","MAJ logiciel, essai charge instrumenté"],
+   charge:["Test charge AC mode 2 puis mode 3 sur autre borne","Inspection broches prise véhicule et câble","Diagnostic chargeur embarqué","Contrôle DC-DC et charge 12 V","Test verrouillage connecteur","Remplacement chargeur / verrou","MAJ logiciel, essai charge instrumenté"],
    auto:["Lecture SOH et historique charge","Contrôle températures pack en charge rapide","Vérification pression pneus et traînée mécanique","Contrôle préconditionnement / pompe à chaleur","MAJ BMS, essai d'autonomie instrumenté"],
    refr:["Mise sous pression circuit LDR (recherche fuite)","Contrôle thermostat (montée en température)","Test débit pompe à eau / pompe électrique","Commande ventilateur et résistance","Contrôle échangeur et purge air","Remplacement composant, purge complète","Essai en charge avec suivi température"],
    adas:["Nettoyage pare-brise, radars et caméras","Contrôle supports et alignement","Calibration statique / dynamique constructeur","MAJ module ADAS","Essai routier ACC / AEB instrumenté"],
    cam:["Contrôle alimentation et faisceau caméra","Test image au diag et sur écran","Nettoyage optique","Calibration / remplacement caméra","MAJ module vision"],
    ota:["Contrôle charge 12 V avant tentative OTA","MAJ modules en concession (filaire)","Vérification espace mémoire / connectivité","Essai OTA et contrôle versions"],
-   ecran:["Lecture usure mémoire (eMMC) et logs","Test tactile et connectivité","MAJ / restauration logiciel","Remplacement MCU / écran si usure","Contrôle fonctions caméra et Bluetooth"],
+   ecran:["Lecture usure mémoire et logs","Test tactile et connectivité","MAJ / restauration logiciel","Remplacement calculateur multimédia si usure","Contrôle fonctions caméra et Bluetooth"],
    ecl:["Test modules éclairage au diag","Contrôle alimentation et masses","MAJ module matriciel","Remplacement optique / module"],
    carb:["Recherche infiltration (eau, joints, évacuations)","Contrôle condensation optiques et connecteurs","Reprise étanchéité / débouchage évacuations","Séchage et protection anticorrosion"]
   };
@@ -112,9 +113,9 @@ function partsFor(o){
    airbag:"Inflateur, connectique SRS",ceint:"Prétensionneur, ancrage",siege:"Nappe occupancy",
    train:"Ressorts, amortisseurs, coupelles",dir:"Crémaillère, biellettes",ouvr:"Poignée, actionneur",
    cle:"Clé, module antidémarrage",b12:"Batterie 12 V AGM/EFB",b48:"Batterie 48 V, DC-DC, ISG",
-   bhv:"Modules pack HV, contacteurs",charge:"OBC / ICCU, verrou, câble",auto:"Modules pack, BMS",
+   bhv:"Modules pack HV, contacteurs",charge:"Chargeur embarqué, verrou, câble",auto:"Modules pack, BMS",
    refr:"Thermostat, pompe, LDR",adas:"Calibration, support radar",cam:"Caméra, faisceau",
-   ota:"MAJ logicielle",ecran:"MCU, écran",ecl:"Optique, module",carb:"Joints, évacuations",
+   ota:"MAJ logicielle",ecran:"Calculateur multimédia, écran",ecl:"Optique, module",carb:"Joints, évacuations",
    vibr:"Supports, cardans",meca:"Joints, pièces moteur"};
   return m[o]||"Pièces selon diagnostic";
 }
@@ -156,20 +157,20 @@ function seedCards(){
   Object.keys(MODES).forEach(function(o){
     MODES[o].forEach(function(md,j){
       var mi=modeInfo(md);
-      var owners=mi&&mi.owners?mi.owners:null;
-      var ownerFuels=mi&&mi.fuels?mi.fuels:null;
+      var owners=mi&&Array.isArray(mi.owners)?mi.owners:null;
+      var ownerFuels=mi&&Array.isArray(mi.fuels)&&mi.fuels.length?mi.fuels:null;
+      if(owners&&!owners.length)return;
       FUELS.forEach(function(f){
         if(!applies(o,f,md))return;
         if(ownerFuels&&ownerFuels.indexOf(f)<0)return;
-        var c={id:"RULE-"+o+"-"+j+"-"+slug(f),origin:"rule",scope:"rule",unresolved:false,
+        out.push({id:"RULE-"+o+"-"+j+"-"+slug(f),origin:"rule",scope:"rule",unresolved:false,
           brands:owners?owners.slice():[],targets:[],famIds:[],engKeys:[],codes:[],hpRange:null,prod:null,
           fuels:ownerFuels?ownerFuels.slice():[f],fuel:f,engPat:"",
           kind:/rupture|incendie|Takata/i.test(md[0])?"rappel":(/TSB|révis/i.test(md[0])?"tsb":"panne"),
           sev:md[3]>=4?"critique":md[3]===3?"eleve":"moyen",y0:CONFIG.Y0,y1:CONFIG.Y1,
           title:md[0]+" — "+f,sym:md[1],dtc:md[2]||[],src:owners?"Protocole atelier · technologie propriétaire":"Protocole atelier transversal",
           organs:[o],proto:protocol(o,f),parts:partsFor(o),cost:md[4]||0,hours:md[5]||0,vehicle:"",
-          owners:owners,ownerFuels:ownerFuels,tech:mi?mi.keys:[],techNotes:mi?mi.notes:[]};
-        out.push(c);
+          owners:owners,ownerFuels:ownerFuels,tech:mi?mi.keys:[],techNotes:mi?mi.notes:[]});
       });
     });
   });
@@ -200,7 +201,8 @@ function generate(count,startIndex){
       brands:[eng.brand],targets:[eng.model],famIds:[familyId(eng)],engKeys:[eng.key],
       codes:[norm(eng.code)],hpRange:[eng.hp,eng.hp],prod:[eng.y0,eng.y1],fuels:[fuel],fuel:fuel,
       engPat:norm(eng.label),famKey:familyId(eng),engKey:eng.key,
-      owners:[eng.brand],ownerFuels:mi&&mi.fuels?mi.fuels:null,tech:mi?mi.keys:[],techNotes:mi?mi.notes:[],
+      owners:[eng.brand],ownerFuels:mi&&Array.isArray(mi.fuels)&&mi.fuels.length?mi.fuels:null,
+      tech:mi?mi.keys:[],techNotes:mi?mi.notes:[],
       kind:kind,sev:md[3]>=4?"critique":md[3]===3?"eleve":md[3]===2?"moyen":"info",y0:y0,y1:y1,
       title:md[0]+suffix,sym:md[1],dtc:md[2]||[],src:src,organs:[organ],proto:protocol(organ,fuel),
       parts:partsFor(organ),cost:Math.round((md[4]||0)*(0.85+r()*0.4)),hours:Math.round((md[5]||0)*(0.85+r()*0.4)),
@@ -303,7 +305,6 @@ function restore(list){
     CARDS=CARDS.concat(list);buildIndex();refreshStats();return list.length;
   });
 }
-
 function match(c,e,ctx){
   if(c.unresolved)return null;
   if(c.blocked&&T&&T.hideBlocked())return null;
@@ -346,7 +347,7 @@ function browseMatch(c,ctx){
   if(c.hpRange&&hp&&(hp<c.hpRange[0]||hp>c.hpRange[1]))return null;
   if(ctx.fuel){
     if(!organOK(c.organs,{fuel:ctx.fuel,nt:ntext(c)}))return null;
-    if(c.ownerFuels&&c.ownerFuels.length&&c.ownerFuels.indexOf(ctx.fuel)<0)return null;
+    if(Array.isArray(c.ownerFuels)&&c.ownerFuels.length&&c.ownerFuels.indexOf(ctx.fuel)<0)return null;
   }
   var tier=c.scope==="rule"?30:45,why=[c.scope==="rule"?"Protocole transversal":"Fiche applicable au périmètre courant"];
   if(c.techNotes&&c.techNotes.length)why.push("Détenteurs : "+c.techNotes.join(" · "));
@@ -500,7 +501,7 @@ function plan(eng,use){
       if(die&&km%30000===0)add("dpf",true);
       if(gpf&&km%60000===0)add("gpf");
       if(km%60000===0)add("egr");
-      if(wet&&km%30000===0)ops.push({code:"wetctl",name:"Contrôle largeur courroie humide au gabarit + débris carter",cost:120,min:60,crit:true,rev:true});
+      if(wet&&km%30000===0)ops.push({code:"wetctl",name:"Contrôle largeur courroie immergée au gabarit + débris carter",cost:120,min:60,crit:true,rev:true});
       if(chain&&km>=120000&&km%30000===0)add("chain",true);
       if(wet&&km>=100000)add("wetbelt",true);
       if(!wet&&!chain&&km>=120000)add("belt",true);
@@ -576,7 +577,10 @@ function ingest(items,origin){
   buildIndex();refreshStats();
   return {added:added,merged:merged};
 }
-function auditAttribution(){return T?T.audit(CARDS):{total:CARDS.length,cited:0,violations:[],violationCount:0,blocked:[],blockedCount:0,fixed:0,byTech:{},byBrand:{}};}
+function auditAttribution(){
+  if(T)return T.audit(CARDS);
+  return {total:CARDS.length,cited:0,violations:[],violationCount:0,blocked:[],blockedCount:0,fixed:0,byTech:{},byBrand:{}};
+}
 function fixAttribution(){
   if(!T)return {fixed:0,snapshot:[]};
   var snap=[],n=0;
@@ -586,7 +590,7 @@ function fixAttribution(){
     if(r.changed){snap.push({id:c.id,before:before});n++;}
   });
   buildIndex();refreshStats();
-  if(n)setTimeout(function(){persistFixes(CARDS.filter(function(c){return c.fixNote;}));},300);
+  if(n)setTimeout(function(){persistFixes(CARDS.filter(function(c){return c.fixNote||c.blocked;}));},300);
   Store.audit("ATTRIBUTION",n+" fiches réattribuées");
   return {fixed:n,snapshot:snap};
 }
