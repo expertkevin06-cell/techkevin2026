@@ -13,7 +13,7 @@ var Sea=(function(){
     if(!cv)return;
     dpr=Math.min(window.devicePixelRatio||1,cfg.quality>=1?2:1.25);
     W=cv.clientWidth||window.innerWidth;H=cv.clientHeight||window.innerHeight;
-    cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
+    cv.width=Math.max(1,Math.round(W*dpr));cv.height=Math.max(1,Math.round(H*dpr));
     ctx.setTransform(dpr,0,0,dpr,0,0);
   }
   function frame(){
@@ -25,7 +25,7 @@ var Sea=(function(){
     g.addColorStop(.45,"hsl("+(hue+8)+" 58% "+(11+cfg.depth*7)+"%)");
     g.addColorStop(1,"hsl("+(hue-14)+" 66% "+(5+cfg.depth*3)+"%)");
     ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-    var beams=Math.round(5*cfg.density);
+    var beams=Math.max(1,Math.round(5*cfg.density));
     for(var i=0;i<beams;i++){
       var x=((i/beams)*W+Math.sin(t*.5+i)*70*cfg.drift+t*26*cfg.drift)%(W+300)-150;
       var rg=ctx.createLinearGradient(x,0,x+180,H);
@@ -52,7 +52,7 @@ var Sea=(function(){
       var n=Math.round(70*cfg.foam*cfg.density);
       for(var j=0;j<n;j++){
         var px=((j*97+t*40*(1+j%5))%(W+40))-20;
-        var py=(H*0.12+((j*53)%Math.round(H*0.86)))+Math.sin(t*1.4+j)*10*cfg.amp;
+        var py=(H*0.12+((j*53)%Math.max(1,Math.round(H*0.86))))+Math.sin(t*1.4+j)*10*cfg.amp;
         var r=(0.6+(j%4)*0.5)*cfg.foam*1.6;
         ctx.fillStyle="hsla("+(hue+34)+" 100% 88% "+(.05+.12*cfg.foam)+")";
         ctx.beginPath();ctx.arc(px,py,r,0,6.283);ctx.fill();
@@ -65,7 +65,7 @@ var Sea=(function(){
   }
   function start(){
     cv=document.getElementById("sea");if(!cv)return;
-    ctx=cv.getContext("2d",{alpha:false});
+    ctx=cv.getContext("2d",{alpha:false});if(!ctx)return;
     build();resize();
     if(!running){running=true;raf=requestAnimationFrame(frame);}
     window.addEventListener("resize",resize);
