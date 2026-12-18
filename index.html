@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#04121f">
-<meta name="description" content="TechKevin2026 — banc de diagnostic expert 2018-2027 : marques FR/EU/AS/US/CN, motorisations réelles, DTC, TSB, campagnes, plans d'entretien 200 000 km, protocoles de remise en état.">
+<meta name="description" content="TechKevin2026 — banc de diagnostic expert 2018-2027 : motorisations réelles, DTC, TSB, campagnes, plans d'entretien 200 000 km, protocoles de remise en état.">
 <title>TechKevin2026 — Banc diagnostic expert</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
@@ -19,15 +19,28 @@
   <div class="boot-mark">⚙</div>
   <div class="boot-name">Tech<span>Kevin2026</span></div>
   <div class="boot-bar"><i id="boot-fill"></i></div>
-  <div class="boot-step" id="boot-step">Initialisation du noyau…</div>
+  <div class="boot-step" id="boot-step">Chargement du noyau…</div>
+  <div class="boot-log" id="boot-log"></div>
 </div>
 
-<div id="fatal" hidden>
-  <b>⚠ Incident au démarrage</b>
-  <pre id="fatal-msg"></pre>
-  <div class="row">
-    <button class="btn" onclick="location.reload()">Recharger</button>
-    <button class="btn ghost" id="fatal-purge">Purger le cache</button>
+<div id="diag" hidden>
+  <div class="diag-wrap">
+    <div class="diag-head">
+      <div class="diag-ico">🩺</div>
+      <div>
+        <h1>Auto-vérification du noyau</h1>
+        <p class="mut">Chargement des modules, contrats d'interface et corrélation inter-fichiers.</p>
+      </div>
+      <div class="sp"></div>
+      <span class="pill" id="diag-score">—</span>
+    </div>
+    <div class="diag-body" id="diag-body"></div>
+    <div class="diag-foot">
+      <button class="btn" id="diag-retry">↻ Recharger</button>
+      <button class="btn ghost" id="diag-purge">🧹 Purger cache + SW</button>
+      <button class="btn ghost" id="diag-copy">📋 Copier le rapport</button>
+      <button class="btn ok" id="diag-force" hidden>▶ Démarrer en mode dégradé</button>
+    </div>
   </div>
 </div>
 
@@ -35,30 +48,6 @@
 <div id="scrim" hidden></div>
 <div id="toasts"></div>
 
-<script src="js/config.js"></script>
-<script src="js/store.js"></script>
-<script src="js/data.js"></script>
-<script src="js/engine.js"></script>
-<script src="js/auth.js"></script>
-<script src="js/bus.js"></script>
-<script src="js/io.js"></script>
-<script src="js/sea.js"></script>
-<script src="js/selftest.js"></script>
-<script src="js/app.js"></script>
-<script>
-(function(){
-  var f=document.getElementById('fatal'),m=document.getElementById('fatal-msg');
-  function show(t){f.hidden=false;m.textContent=(m.textContent?m.textContent+'\n':'')+t;}
-  window.addEventListener('error',function(e){if(e&&e.message)show(e.message+(e.filename?' · '+String(e.filename).split('/').pop()+':'+e.lineno:''));},true);
-  window.addEventListener('unhandledrejection',function(e){show('Promesse rejetée : '+((e.reason&&e.reason.message)||e.reason));});
-  document.getElementById('fatal-purge').onclick=function(){
-    var jobs=[];
-    if('caches'in window)jobs.push(caches.keys().then(function(k){return Promise.all(k.map(function(c){return caches.delete(c)}));}));
-    if(navigator.serviceWorker)jobs.push(navigator.serviceWorker.getRegistrations().then(function(r){r.forEach(function(x){x.unregister()});}));
-    Promise.all(jobs).then(function(){location.reload();});
-  };
-  if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
-})();
-</script>
+<script src="js/boot.js"></script>
 </body>
 </html>
