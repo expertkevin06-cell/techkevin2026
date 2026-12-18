@@ -1,22 +1,33 @@
-const CACHE = "techkevin2026-v7";
-const ASSETS = ["./","./index.html","./offline.html","./manifest.json","css/style.css",
-  "js/config.js","js/store.js","js/trad.js","js/bus.js","js/auth.js","js/data.js","js/recalls.js","js/tsb.js","js/external.js","js/veille.js","js/wallpaper.js","js/updater.js","js/pdf.js","js/voyants.js","js/selftest.js","js/app.js",
-  "assets/img/bg-car.svg","assets/icons/icon.svg","assets/icons/favicon-32.png","assets/icons/apple-touch-180.png",
-  "assets/icons/icon-192.png","assets/icons/icon-512.png","assets/icons/icon-maskable-512.png"];
-self.addEventListener("install", e => { e.waitUntil((async()=>{ const c=await caches.open(CACHE);
-  await Promise.allSettled(ASSETS.map(async u=>{ try{ const r=await fetch(u,{cache:"no-cache"}); if(r&&r.ok) await c.put(u,r); }catch(_){} }));
-  await self.skipWaiting(); })()); });
-self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())); });
-self.addEventListener("fetch", e => {
-  if (e.request.method!=="GET") return;
-  const u=new URL(e.request.url);
-  if (u.pathname.endsWith("update.json")||u.pathname.endsWith("veille.json")||u.pathname.includes("/data/")){
-    e.respondWith(fetch(e.request,{cache:"no-store"}).catch(()=>caches.match(e.request).then(h=>h||Response.error()))); return; }
-  if (u.hostname==="api.github.com" || u.hostname==="raw.githubusercontent.com" || u.hostname==="corsproxy.io"){
-    e.respondWith(fetch(e.request,{cache:"no-store"}).catch(()=>Response.error())); return; }
-  if (u.hostname==="ntfy.sh" || u.hostname==="expertkevin06-cell.github.io"){
-    e.respondWith(fetch(e.request,{cache:"no-store"}).catch(()=>Response.error())); return; }
-  e.respondWith((async()=>{ try{ const res=await fetch(e.request); if(res.ok&&u.origin===location.origin){ const cp=res.clone(); caches.open(CACHE).then(c=>c.put(e.request,cp)); } return res; }
-    catch(_){ const hit=await caches.match(e.request,{ignoreSearch:true}); if(hit) return hit;
-      if(e.request.mode==="navigate"){ const off=await caches.match("./offline.html"); if(off) return off; } return Response.error(); } })());
+"use strict";
+var CACHE="tk26-v5";
+var ASSETS=["./","./index.html","./offline.html","./manifest.json","./css/style.css",
+"./js/boot.js","./js/config.js","./js/store.js","./js/data.js","./js/engine.js","./js/auth.js",
+"./js/bus.js","./js/io.js","./js/sea.js","./js/selftest.js","./js/app.js","./assets/icons/icon.svg"];
+
+self.addEventListener("install",function(e){
+  e.waitUntil(caches.open(CACHE).then(function(c){
+    return Promise.all(ASSETS.map(function(u){
+      return fetch(u,{cache:"reload"}).then(function(r){if(r&&r.ok)return c.put(u,r.clone());}).catch(function(){});
+    }));
+  }).then(function(){return self.skipWaiting();}));
+});
+self.addEventListener("activate",function(e){
+  e.waitUntil(caches.keys().then(function(ks){
+    return Promise.all(ks.filter(function(k){return k!==CACHE;}).map(function(k){return caches.delete(k);}));
+  }).then(function(){return self.clients.claim();}));
+});
+self.addEventListener("fetch",function(e){
+  if(e.request.method!=="GET")return;
+  var u=new URL(e.request.url);
+  if(u.hostname==="ntfy.sh"){e.respondWith(fetch(e.request,{cache:"no-store"}).catch(function(){return new Response("",{status:504});}));return;}
+  e.respondWith(fetch(e.request).then(function(r){
+    if(r&&r.ok&&u.origin===location.origin){var cp=r.clone();caches.open(CACHE).then(function(c){c.put(e.request,cp);});}
+    return r;
+  }).catch(function(){
+    return caches.match(e.request,{ignoreSearch:true}).then(function(hit){
+      if(hit)return hit;
+      if(e.request.mode==="navigate")return caches.match("./offline.html");
+      return new Response("",{status:504});
+    });
+  }));
 });
