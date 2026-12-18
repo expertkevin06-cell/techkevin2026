@@ -1,11 +1,11 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
    BOOTLOADER — chargement séquentiel, capture fichier:ligne:colonne,
-   vérification des contrats d'interface et de la corrélation inter-fichiers.
-   Aucun autre script n'est chargé par index.html : tout passe par ici.
+   contrats d'interface, puis corrélation inter-fichiers APRÈS chargement
+   de la base (l'index du moteur est alors construit).
    ══════════════════════════════════════════════════════════════════════ */
 (function(){
-var REPORT=[], FAULTS=[], WARNINGS=[], STARTED=false, DEGRADED=false;
+var REPORT=[],FAULTS=[],WARNINGS=[],STARTED=false,DEGRADED=false;
 
 var MODULES=[
   {file:"js/config.js",  global:"CONFIG",  kind:"object", label:"Configuration",
@@ -46,32 +46,28 @@ function rec(level,mod,msg,loc){
   return r;
 }
 
-/* ── capture globale : fichier + ligne + colonne ── */
 var LAST_ERR=null;
 window.addEventListener("error",function(e){
-  if(e && e.message){
+  if(e&&e.message){
     var loc=(e.filename?short(e.filename):"?")+":"+(e.lineno||0)+":"+(e.colno||0);
-    LAST_ERR={message:e.message,where:loc,stack:(e.error&&e.error.stack)||""};
+    LAST_ERR={message:e.message,where:loc};
     rec("fail","runtime",e.message,loc);
-  }else if(e && e.target && e.target.tagName==="SCRIPT"){
+  }else if(e&&e.target&&e.target.tagName==="SCRIPT"){
     var src=e.target.src||"(inline)";
     LAST_ERR={message:"Script introuvable ou bloqué",where:short(src)};
     rec("fail","réseau","Script introuvable : "+short(src),short(src));
   }
 },true);
 window.addEventListener("unhandledrejection",function(e){
-  var r=e.reason,msg=(r&&r.message)||String(r);
-  var st=(r&&r.stack)||"";
+  var r=e.reason,msg=(r&&r.message)||String(r),st=(r&&r.stack)||"";
   var m=st.match(/([^\/\s(]+\.js):(\d+):(\d+)/);
   rec("fail","promesse",msg,m?short(m[1])+":"+m[2]+":"+m[3]:"");
 });
 
-/* ── chargement d'un script avec timeout ── */
 function loadScript(src,timeout){
   return new Promise(function(resolve,reject){
-    var s=document.createElement("script");
-    var done=false;
-    var timer=setTimeout(function(){if(done)return;done=true;reject(new Error("Délai dépassé ("+timeout+" ms)"));},timeout||12000);
+    var s=document.createElement("script"),done=false;
+    var timer=setTimeout(function(){if(done)return;done=true;reject(new Error("Délai dépassé ("+timeout+" ms)"));},timeout||15000);
     s.src=src+"?v="+Date.now();
     s.async=false;
     s.onload=function(){if(done)return;done=true;clearTimeout(timer);resolve();};
@@ -79,11 +75,9 @@ function loadScript(src,timeout){
     document.head.appendChild(s);
   });
 }
-
 function has(g){try{return (new Function("return typeof "+g))()!=="undefined";}catch(e){return false;}}
 function get(g){try{return (new Function("return "+g))();}catch(e){return undefined;}}
 
-/* ── contrat d'interface d'un module ── */
 function checkContract(m){
   if(!has(m.global)){
     rec("fail",m.label,"Variable globale « "+m.global+" » absente après chargement"+(LAST_ERR?" — "+LAST_ERR.message:""),
@@ -109,40 +103,34 @@ function checkContract(m){
   return ok;
 }
 
-/* ── corrélation inter-fichiers ── */
 function correlate(){
-  var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),P=get("App");
-  if(!C||!D){rec("fail","corrélation","CONFIG ou DATA indisponible — corrélation impossible","js/boot.js");return;}
+  var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth");
+  if(!C||!D){rec("fail","corrélation","CONFIG ou DATA indisponible — corrélation impossible","js/boot.js");return Promise.resolve();}
 
-  /* 1. clés de stockage uniques */
   var keys={},dup=[];
   Object.keys(C.K||{}).forEach(function(k){var v=C.K[k];if(keys[v])dup.push(v);keys[v]=1;});
   if(dup.length)rec("fail","corrélation","Clés de stockage en collision : "+dup.join(", "),"js/config.js");
-  else rec("ok","corrélation",(Object.keys(C.K||{}).length)+" clés de stockage distinctes","config ↔ store");
+  else rec("ok","corrélation",Object.keys(C.K||{}).length+" clés de stockage distinctes","config ↔ store");
 
-  /* 2. régions */
   var regs={};D.BRANDS.forEach(function(b){regs[b.region]=1;});
-  var missing=Object.keys(D.REGIONS||{}).filter(function(r){return !regs[r];});
+  var empty=Object.keys(D.REGIONS||{}).filter(function(r){return !regs[r];});
   var unknown=Object.keys(regs).filter(function(r){return !D.REGIONS[r];});
   if(unknown.length)rec("fail","corrélation","Régions inconnues dans BRANDS : "+unknown.join(", "),"js/data.js");
-  else rec("ok","corrélation",Object.keys(regs).length+" régions couvertes"+(missing.length?" (vides : "+missing.join(", ")+")":""),"data.REGIONS ↔ data.BRANDS");
+  else rec("ok","corrélation",Object.keys(regs).length+" régions couvertes"+(empty.length?" (vides : "+empty.join(", ")+")":""),"data.REGIONS ↔ data.BRANDS");
 
-  /* 3. intégrité référentielle du catalogue */
-  var bid={},mid={},badB=[],badM=[],noEng=[];
+  var bid={},mid={},badB=[],badM=[],noPow=[];
   D.BRANDS.forEach(function(b){bid[b.id]=1;});
-  D.MODELS.forEach(function(m){mid[m.id]=1;});
+  D.MODELS.forEach(function(m){mid[m.id]=1;if(!m.engines.length)noPow.push(m.id);});
   D.ENGINES.forEach(function(e){
     if(!bid[e.brand])badB.push(e.key);
     if(!mid[e.model])badM.push(e.key);
-    if(!(e.hp>0)||!(e.kw>0))noEng.push(e.key);
+    if(!(e.hp>0)||!(e.kw>0))noPow.push(e.key);
   });
-  D.MODELS.forEach(function(m){if(!m.engines.length)noEng.push(m.id);});
   if(badB.length)rec("fail","corrélation",badB.length+" motorisation(s) sans marque : "+badB.slice(0,3).join(", "),"js/data.js");
   if(badM.length)rec("fail","corrélation",badM.length+" motorisation(s) sans modèle : "+badM.slice(0,3).join(", "),"js/data.js");
-  if(noEng.length)rec("warn","corrélation",noEng.length+" entrée(s) sans puissance réelle : "+noEng.slice(0,3).join(", "),"js/data.js");
+  if(noPow.length)rec("warn","corrélation",noPow.length+" entrée(s) sans puissance réelle : "+noPow.slice(0,3).join(", "),"js/data.js");
   if(!badB.length&&!badM.length)rec("ok","corrélation",D.BRANDS.length+" marques · "+D.MODELS.length+" modèles · "+D.ENGINES.length+" motorisations reliées","data.BRANDS ↔ MODELS ↔ ENGINES");
 
-  /* 4. organes ↔ modes ↔ seeds */
   var om=D.ORGMAP||{},modes=D.MODES||{},badO=[],orphan=[];
   Object.keys(modes).forEach(function(o){if(!om[o])orphan.push(o);});
   (D.SEED||[]).forEach(function(s,i){(s.o||[]).forEach(function(o){if(!om[o])badO.push("SEED["+i+"]→"+o);});});
@@ -151,16 +139,14 @@ function correlate(){
   if(badO.length)rec("fail","corrélation","Organes inconnus dans SEED : "+badO.slice(0,4).join(", "),"js/data.js");
   if(!orphan.length&&!badO.length)rec("ok","corrélation",Object.keys(om).length+" organes ↔ "+Object.keys(modes).length+" familles de modes","data.ORGMAP ↔ MODES ↔ SEED");
 
-  /* 5. DTC référencés */
   var dtc=D.DTC||{},absent={},n=0;
-  function chk(list,src){(list||[]).forEach(function(c){n++;if(!dtc[c])absent[c]=(absent[c]||0)+1;});}
-  Object.keys(modes).forEach(function(o){modes[o].forEach(function(m){chk(m[2],"MODES."+o);});});
-  (D.SEED||[]).forEach(function(s){chk(s.d,"SEED");});
+  function chk(list){(list||[]).forEach(function(c){n++;if(!dtc[c])absent[c]=1;});}
+  Object.keys(modes).forEach(function(o){modes[o].forEach(function(m){chk(m[2]);});});
+  (D.SEED||[]).forEach(function(s){chk(s.d);});
   var ak=Object.keys(absent);
   if(ak.length)rec("warn","corrélation",ak.length+" DTC référencés absents du dictionnaire : "+ak.slice(0,6).join(", "),"data.MODES/SEED ↔ data.DTC");
   else rec("ok","corrélation",n+" références DTC toutes résolues ("+Object.keys(dtc).length+" codes)","data.MODES/SEED ↔ data.DTC");
 
-  /* 6. structure des modes */
   var badStruct=[];
   Object.keys(modes).forEach(function(o){modes[o].forEach(function(m,j){
     if(!Array.isArray(m)||m.length<6||typeof m[0]!=="string"||typeof m[1]!=="string"||!Array.isArray(m[2])||typeof m[3]!=="number")
@@ -168,7 +154,6 @@ function correlate(){
   if(badStruct.length)rec("fail","corrélation","Modes mal formés (6 champs requis) : "+badStruct.slice(0,4).join(", "),"js/data.js");
   else rec("ok","corrélation","Structure des modes de défaillance conforme","data.MODES");
 
-  /* 7. structure SEED */
   var badSeed=[];
   (D.SEED||[]).forEach(function(s,i){
     if(!s.t||!s.sy||!s.k||!s.s||!Array.isArray(s.p)||!s.p.length)badSeed.push(i);
@@ -178,53 +163,85 @@ function correlate(){
   if(badSeed.length)rec("fail","corrélation",badSeed.length+" fiche(s) SEED incomplète(s) : "+badSeed.slice(0,4).join(", "),"data.SEED ↔ config.KIND/SEV");
   else rec("ok","corrélation",(D.SEED||[]).length+" fiches documentées conformes (nature + sévérité + protocole)","data.SEED ↔ config");
 
-  /* 8. opérations d'entretien */
   var ops=D.OPS||{},badOps=[];
   Object.keys(ops).forEach(function(k){var o=ops[k];if(!Array.isArray(o)||o.length<3||typeof o[0]!=="string")badOps.push(k);});
   if(badOps.length)rec("fail","corrélation","Opérations mal formées : "+badOps.join(", "),"js/data.js");
   else rec("ok","corrélation",Object.keys(ops).length+" opérations d'entretien prêtes","data.OPS ↔ engine.plan");
 
-  /* 9. intervalles révisés */
   var badRev=[];
   (D.REVISE||[]).forEach(function(r,i){if(!Array.isArray(r)||r.length<7||typeof r[1]!=="number"||typeof r[2]!=="number")badRev.push(i);});
   if(badRev.length)rec("fail","corrélation","Intervalles révisés mal formés : "+badRev.join(", "),"js/data.js");
   else rec("ok","corrélation",(D.REVISE||[]).length+" intervalles révisés documentés","data.REVISE ↔ engine.plan");
 
-  /* 10. moteur : génération + corrélation + plan */
   if(E&&D.ENGINES.length){
     try{
       var g=E.generate(40,777000);
       var bad=g.filter(function(c){return !c.id||!c.title||!Array.isArray(c.proto)||!c.proto.length||!Array.isArray(c.organs)||!c.organs.length;});
       if(bad.length)rec("fail","corrélation",bad.length+"/40 fiches générées incomplètes","js/engine.js");
-      else rec("ok","corrélation","Générateur conforme · 40/40 fiches complètes","engine.generate ↔ data.MODES");
+      else rec("ok","corrélation","Générateur conforme · "+g.length+"/40 fiches complètes","engine.generate ↔ data.MODES");
     }catch(e){rec("fail","corrélation","engine.generate a levé : "+e.message,"js/engine.js");}
+
+    var ev=D.ENGINES.find(function(x){return x.fuel==="Électrique";});
+    var th=D.ENGINES.find(function(x){return x.fuel==="Diesel";});
+    var ess=D.ENGINES.find(function(x){return x.fuel==="Essence";});
+
     try{
-      var ev=D.ENGINES.find(function(x){return x.fuel==="Électrique";});
-      var th=D.ENGINES.find(function(x){return x.fuel==="Diesel";});
       if(ev){
         var ce=E.correlate([ev]);
-        var leak=ce.filter(function(c){return (c.organs||[]).some(function(o){return ["inj","allu","depol","dist","turbo","meca"].indexOf(o)>=0;});});
-        if(leak.length)rec("fail","corrélation",leak.length+" fiche(s) thermique(s) corrélée(s) à un véhicule électrique","engine.correlate ↔ engine.applies");
-        else rec("ok","corrélation","Étanchéité énergétique EV : aucune fiche thermique fuite","engine.correlate");
+        if(!ce.length)rec("fail","corrélation","Aucune fiche corrélée à un véhicule électrique","engine.correlate");
+        else{
+          var leak=ce.filter(function(c){return (c.organs||[]).some(function(o){return ["inj","allu","depol","dist","turbo","meca"].indexOf(o)>=0;});});
+          if(leak.length)rec("fail","corrélation",leak.length+" fiche(s) thermique(s) corrélée(s) à un véhicule électrique","engine.correlate ↔ engine.applies");
+          else rec("ok","corrélation","Étanchéité énergétique EV · "+ce.length+" fiches corrélées, aucune fuite thermique","engine.correlate");
+        }
+      }
+    }catch(e){rec("fail","corrélation","engine.correlate a levé : "+e.message,"js/engine.js");}
+
+    try{
+      if(th){
+        var ct=E.correlate([th]);
+        if(!ct.length)rec("fail","corrélation","Aucune fiche corrélée à un véhicule diesel","engine.correlate");
+        else rec("ok","corrélation","Corrélation diesel · "+ct.length+" fiches","engine.correlate");
+      }
+      if(ess){
+        var cs=E.correlate([ess]);
+        if(!cs.length)rec("fail","corrélation","Aucune fiche corrélée à un véhicule essence","engine.correlate");
+        else rec("ok","corrélation","Corrélation essence · "+cs.length+" fiches","engine.correlate");
+      }
+    }catch(e){rec("fail","corrélation","engine.correlate (thermique) a levé : "+e.message,"js/engine.js");}
+
+    try{
+      if(ev){
         var pe=E.plan(ev,{km:15000,sev:"normale",clim:"tempere"});
         var therm=pe.schedule.some(function(s){return s.ops.some(function(o){return o.code==="oil"||o.code==="spark"||o.code==="fuel";});});
         if(therm)rec("fail","corrélation","Plan EV contient des opérations thermiques","engine.plan");
-        else rec("ok","corrélation","Plan EV sans vidange ni bougies · "+pe.schedule.length+" échéances","engine.plan ↔ data.OPS");
+        else rec("ok","corrélation","Plan EV sans vidange ni bougies · "+pe.schedule.length+" échéances · "+pe.total.toLocaleString("fr-FR")+" €","engine.plan ↔ data.OPS");
       }
+    }catch(e){rec("fail","corrélation","engine.plan (EV) a levé : "+e.message,"js/engine.js");}
+
+    try{
       if(th){
         var pt=E.plan(th,{km:15000,sev:"normale",clim:"tempere"});
         var last=pt.schedule[pt.schedule.length-1];
         if(!last||last.km<180000||pt.total<=0)rec("fail","corrélation","Plan thermique incomplet ("+pt.schedule.length+" échéances, dernier "+(last?last.km:0)+" km)","engine.plan");
-        else rec("ok","corrélation","Plan thermique jusqu'à "+last.km.toLocaleString("fr-FR")+" km · "+pt.total.toLocaleString("fr-FR")+" €","engine.plan ↔ data.REVISE");
+        else rec("ok","corrélation","Plan thermique jusqu'à "+last.km.toLocaleString("fr-FR")+" km · "+pt.total.toLocaleString("fr-FR")+" € · "+pt.revs.length+" intervalle(s) révisé(s)","engine.plan ↔ data.REVISE");
       }
-    }catch(e){rec("fail","corrélation","engine.plan a levé : "+e.message,"js/engine.js");}
+    }catch(e){rec("fail","corrélation","engine.plan (thermique) a levé : "+e.message,"js/engine.js");}
+
     try{
       var d=E.dtcInfo("P0016");
       if(!d.known)rec("warn","corrélation","P0016 absent du dictionnaire DTC","engine.dtcInfo ↔ data.DTC");
+      else if(!d.related.length)rec("warn","corrélation","P0016 connu mais sans fiche liée","engine.dtcInfo ↔ index");
+      else rec("ok","corrélation","P0016 résolu · "+d.related.length+" fiche(s) liée(s)","engine.dtcInfo ↔ data.DTC");
     }catch(e){rec("fail","corrélation","engine.dtcInfo a levé : "+e.message,"js/engine.js");}
+
+    try{
+      var st=E.stats();
+      if(!st.total)rec("fail","corrélation","Base vide après chargement","engine.load");
+      else rec("ok","corrélation",st.total.toLocaleString("fr-FR")+" fiches en base ("+st.seed+" documentées · "+st.rule+" transversales · "+st.gen+" générées · "+st.custom+" importées)","engine.load ↔ IDB");
+    }catch(e){rec("fail","corrélation","engine.stats a levé : "+e.message,"js/engine.js");}
   }
 
-  /* 11. IO : parsing + PDF */
   if(I){
     try{
       var p=I.parse('brand,model,engine,energy,power\nRenault,Clio V,1.0 TCe,Essence,90');
@@ -238,13 +255,11 @@ function correlate(){
     }catch(e){rec("fail","corrélation","IO.pdf a levé : "+e.message,"js/io.js");}
   }
 
-  /* 12. stockage réel */
   if(S){
     if(!S.ok)rec("warn","corrélation","localStorage indisponible — repli mémoire actif (données non persistées)","js/store.js");
     else rec("ok","corrélation","localStorage lecture/écriture vérifié","store ↔ config.K");
   }
 
-  /* 13. auth : politique de mots de passe */
   if(A&&C){
     return Promise.all([A.verifyAdmin(C.ADMIN_PASS),A.verifyAdmin("__faux__"),A.verifyTier(C.TIER_PASS),A.verifyTier("__faux__")])
       .then(function(r){
@@ -255,7 +270,6 @@ function correlate(){
   return Promise.resolve();
 }
 
-/* ── rendu du rapport ── */
 function renderDiag(){
   var body=$("#diag-body");if(!body)return;
   var groups={};
@@ -285,23 +299,22 @@ function showDiag(){
   if(force)force.hidden=!(FAULTS.length&&has("App")&&has("DATA")&&has("Engine"));
 }
 function reportText(){
-  return "TechKevin2026 — rapport d'auto-vérification\n"+new Date().toLocaleString("fr-FR")+"\n"+
+  return CONFIG_TITLE()+" — rapport d'auto-vérification\n"+new Date().toLocaleString("fr-FR")+"\n"+
     "Défauts : "+FAULTS.length+" · Alertes : "+WARNINGS.length+"\n\n"+
     REPORT.map(function(r){return "["+r.level.toUpperCase()+"] "+r.module+" — "+r.message+(r.where?"  ("+r.where+")":"");}).join("\n");
 }
+function CONFIG_TITLE(){var C=get("CONFIG");return (C&&C.APP)||"TechKevin2026";}
 
-/* ── séquence de démarrage ── */
 function start(){
   var i=0,total=MODULES.length;
   function next(){
     if(i>=total)return finish();
     var m=MODULES[i++];
-    step(6+(i/total)*72,"Chargement · "+m.label+" ("+i+"/"+total+")");
+    step(6+(i/total)*68,"Chargement · "+m.label+" ("+i+"/"+total+")");
     LAST_ERR=null;
     loadScript(m.file,15000).then(function(){
       var ok=checkContract(m);
       log((ok?"✓ ":"✕ ")+m.file+(ok?"":" — voir rapport"),ok?"ok":"bad");
-      if(!ok&&!m.soft&&m.global!=="App"){ /* module critique défaillant : on continue pour tout diagnostiquer */ }
       next();
     }).catch(function(e){
       rec("fail",m.label,e.message,short(m.file));
@@ -311,29 +324,36 @@ function start(){
   }
   next();
 }
+
+/* Chargement de la base AVANT la corrélation : l'index du moteur est alors construit. */
 function finish(){
-  step(84,"Corrélation inter-fichiers…");
-  Promise.resolve().then(correlate).catch(function(e){rec("fail","corrélation","Exception : "+e.message,"js/boot.js");})
-  .then(function(){
-    step(94,"Chargement de la base…");
-    var E=get("Engine");
-    return E&&E.load?E.load().catch(function(e){rec("fail","corrélation","Engine.load a levé : "+e.message,"js/engine.js");}):null;
-  })
-  .then(function(){
-    step(100,"Prêt");
-    var critical=FAULTS.filter(function(r){return r.module!=="runtime"||true;});
-    if(FAULTS.length){
-      showDiag();
-      return;
+  step(80,"Chargement de la base…");
+  var E=get("Engine");
+  Promise.resolve().then(function(){
+    if(E&&typeof E.load==="function"){
+      return E.load().catch(function(e){
+        rec("fail","corrélation","Engine.load a levé : "+e.message,"js/engine.js");
+      });
     }
+    rec("warn","corrélation","Engine.load indisponible — noyau mémoire seul","js/engine.js");
+    return null;
+  }).then(function(){
+    step(92,"Corrélation inter-fichiers…");
+    return correlate();
+  }).catch(function(e){
+    rec("fail","corrélation","Exception : "+e.message,"js/boot.js");
+  }).then(function(){
+    step(100,"Prêt");
+    if(FAULTS.length){showDiag();return;}
     launch(false);
   });
 }
+
 function launch(degraded){
   if(STARTED)return;
   STARTED=true;DEGRADED=degraded;
   var d=$("#diag");if(d)d.hidden=true;
-  var b=$("#boot");if(b){b.classList.add("off");setTimeout(function(){b.remove();},600);}
+  var b=$("#boot");if(b){b.classList.add("off");setTimeout(function(){if(b.parentNode)b.remove();},600);}
   var app=$("#app");if(app)app.hidden=false;
   try{
     var Sea=get("Sea");if(Sea&&Sea.start)Sea.start();
@@ -344,12 +364,12 @@ function launch(degraded){
     App.boot();
   }catch(e){
     STARTED=false;
-    rec("fail","runtime","App.boot a levé : "+e.message,(e.stack||"").split("\n")[1]||"js/app.js");
+    var m=(e.stack||"").match(/([^\/\s(]+\.js):(\d+):(\d+)/);
+    rec("fail","runtime","App.boot a levé : "+e.message,m?short(m[1])+":"+m[2]+":"+m[3]:"js/app.js");
     showDiag();
   }
 }
 
-/* ── boutons du diagnostic ── */
 document.addEventListener("DOMContentLoaded",function(){
   var r=$("#diag-retry"),p=$("#diag-purge"),c=$("#diag-copy"),f=$("#diag-force");
   if(r)r.onclick=function(){location.reload();};
@@ -361,8 +381,12 @@ document.addEventListener("DOMContentLoaded",function(){
   };
   if(c)c.onclick=function(){
     var t=reportText();
-    if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){c.textContent="✓ Rapport copié";setTimeout(function(){c.textContent="📋 Copier le rapport";},2000);});
-    else{var ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove();}
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(t).then(function(){c.textContent="✓ Rapport copié";setTimeout(function(){c.textContent="📋 Copier le rapport";},2000);}).catch(function(){legacy(t);});
+    }else legacy(t);
+    function legacy(txt){var ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";
+      document.body.appendChild(ta);ta.select();try{document.execCommand("copy");}catch(e){}ta.remove();
+      c.textContent="✓ Rapport copié";setTimeout(function(){c.textContent="📋 Copier le rapport";},2000);}
   };
   if(f)f.onclick=function(){launch(true);};
   step(4,"Chargement du noyau…");
