@@ -1,5 +1,5 @@
 "use strict";
-var Store = (function(){
+var Store=(function(){
   var mem={};
   var ok=(function(){try{localStorage.setItem("__t","1");localStorage.removeItem("__t");return true;}catch(e){return false;}})();
   function read(k,d){try{var v=ok?localStorage.getItem(k):mem[k];return v==null?d:JSON.parse(v);}catch(e){return d;}}
@@ -9,13 +9,14 @@ var Store = (function(){
   return {ok:ok,read:read,write:write,del:del,audit:audit};
 })();
 
-var IDB = (function(){
+var IDB=(function(){
   var p=null;
   function open(){
     if(p)return p;
     p=new Promise(function(res,rej){
       if(!("indexedDB" in window))return rej(new Error("IndexedDB absent"));
-      var r=indexedDB.open("tk26db",1);
+      var r;
+      try{r=indexedDB.open("tk26db",1);}catch(e){return rej(e);}
       r.onupgradeneeded=function(e){var db=e.target.result;
         if(!db.objectStoreNames.contains("cards"))db.createObjectStore("cards",{keyPath:"id"});
         if(!db.objectStoreNames.contains("kv"))db.createObjectStore("kv",{keyPath:"k"});
@@ -59,7 +60,7 @@ var IDB = (function(){
     count:function(s){return run(s,"readonly",function(o){return o.count();});}};
 })();
 
-var Session = {
+var Session={
   get:function(){return Store.read(CONFIG.K.ses,null);},
   set:function(o){Store.write(CONFIG.K.ses,o);},
   clear:function(){Store.del(CONFIG.K.ses);},
