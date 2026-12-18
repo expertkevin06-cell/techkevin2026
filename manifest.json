@@ -2,7 +2,7 @@
   "id": "/techkevin2026/",
   "name": "TechKevin2026 — Banc diagnostic expert",
   "short_name": "TechKevin26",
-  "description": "Diagnostic automobile 2018-2027 : marques FR/EU/AS/US/CN, motorisations et puissances réelles, DTC, TSB, campagnes de rappel, plans d'entretien 200 000 km, protocoles de remise en état.",
+  "description": "Diagnostic automobile 2018-2027 : motorisations et puissances réelles, DTC, TSB, campagnes de rappel, plans d'entretien 200 000 km, protocoles de remise en état.",
   "lang": "fr",
   "dir": "ltr",
   "start_url": "./index.html",
@@ -19,6 +19,6 @@
   "shortcuts": [
     { "name": "Banc de diagnostic", "url": "./index.html#/bench" },
     { "name": "Plans d'entretien", "url": "./index.html#/care" },
-    { "name": "Administration", "url": "./index.html#/admin" }
+    { "name": "Auto-vérification", "url": "./index.html#/diag" }
   ]
 }
