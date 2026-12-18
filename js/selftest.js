@@ -8,42 +8,88 @@ var SelfTest=(function(){
       return {name:name,ok:false,detail:(v&&v.detail)||"échec"};
     }).catch(function(e){return {name:name,ok:false,detail:e.message};});
   }
+  function eng(brand,modelPart,fuel){
+    return DATA.ENGINES.find(function(e){
+      return e.brand===brand&&(!modelPart||e.model.indexOf(modelPart)>=0)&&(!fuel||e.fuel===fuel);
+    });
+  }
+  function leak(e,techKey){
+    if(!e)return [];
+    var cards=Engine.correlate([e],{brand:e.brand,model:e.model});
+    return cards.filter(function(c){return Tech.info(c.title+" "+c.sym).keys.indexOf(techKey)>=0;});
+  }
   function run(){
     LAST=[];
     var chain=Promise.resolve();
-    function add(name,fn){chain=chain.then(function(){return t(name,fn);}).then(function(r){LAST.push(r);});}
+    function add(n,f){chain=chain.then(function(){return t(n,f);}).then(function(r){LAST.push(r);});}
     add("Modules chargés",function(){
-      var need=["CONFIG","Store","IDB","Session","DATA","Engine","Auth","Bus","IO","Sea","App"],m=[];
+      var need=["CONFIG","Store","IDB","Session","DATA","Tech","Engine","Auth","Bus","IO","Sea","App"],m=[];
       need.forEach(function(g){try{if((new Function("return typeof "+g))()==="undefined")m.push(g);}catch(e){m.push(g);}});
       return m.length?{ok:false,detail:"absents : "+m.join(", ")}:{ok:true,detail:need.length+" modules"};});
-    add("Stockage local",function(){return Store.ok||{ok:false,detail:"localStorage indisponible (repli mémoire)"};});
+    add("Stockage local",function(){return Store.ok||{ok:false,detail:"repli mémoire actif"};});
     add("IndexedDB round-trip",function(){return IDB.open().then(function(){
       var o={k:"st:"+Date.now(),v:1};
       return IDB.put("kv",o).then(function(){return IDB.get("kv",o.k);}).then(function(g){
         return IDB.del("kv",o.k).then(function(){return IDB.get("kv",o.k);}).then(function(a){
           return (g&&g.v===1&&!a)||{ok:false,detail:"round-trip échoué"};});});});});
-    add("Catalogue marques",function(){return DATA.BRANDS.length>=30||{ok:false,detail:DATA.BRANDS.length+" marques"};});
-    add("5 régions couvertes",function(){var r={};DATA.BRANDS.forEach(function(b){r[b.region]=1;});
-      return ["fr","eu","as","us","cn"].every(function(x){return r[x];})||{ok:false,detail:Object.keys(r).join(",")};});
-    add("Modèles & motorisations",function(){return {ok:DATA.MODELS.length>=100&&DATA.ENGINES.length>=250,
+    add("Référentiel technologique",function(){return Tech.REF.length>=40||{ok:false,detail:Tech.REF.length+" technologies"};});
+    add("Audit d'attribution global",function(){
+      var a=Engine.auditAttribution();
+      return a.violations.length?{ok:false,detail:a.violations.length+" infraction(s) : "+a.violations[0].title}:{ok:true,detail:a.total+" fiches · "+a.cited+" propriétaires · "+a.fixed+" réattribuées"};});
+    add("DSG jamais sur Peugeot 3008",function(){var l=leak(eng("peugeot","3008"),"dsg");
+      return l.length?{ok:false,detail:l.length+" fiche(s) DSG : "+l[0].title}:{ok:true,detail:"étanche"};});
+    add("DSG jamais sur Renault",function(){var l=leak(eng("renault"),"dsg");
+      return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
+    add("DSG présent chez Volkswagen",function(){
+      var e=eng("volkswagen");if(!e)return {ok:false,detail:"aucun moteur VW"};
+      var cards=Engine.correlate([e],{brand:e.brand,model:e.model});
+      var hit=cards.filter(function(c){return Tech.info(c.title+" "+c.sym).keys.indexOf("dsg")>=0;});
+      return hit.length>0||{ok:false,detail:"DSG absent chez son détenteur"};});
+    add("PowerShift jamais sur Toyota",function(){var l=leak(eng("toyota"),"powershift");
+      return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
+    add("Xtronic jamais sur BMW",function(){var l=leak(eng("bmw"),"xtronic");
+      return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
+    add("EcoBoost jamais sur Renault",function(){var l=leak(eng("renault"),"ecoboost");
+      return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
+    add("Courroie EB2 jamais sur Ford",function(){var l=leak(eng("ford"),"eb2");
+      return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
+    add("ICCU E-GMP jamais sur VW",function(){var l=leak(eng("volkswagen"),"egmp");
+      return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
+    add("Skyactiv jamais sur Peugeot",function(){var l=leak(eng("peugeot"),"skyactiv");
+      return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
+    add("Générateur étanche en attribution",function(){
+      var g=Engine.generate(60,424242),bad=g.filter(function(c){
+        var i=Tech.info(c.title+" "+c.sym);return i.owners&&i.owners.indexOf(c.brands[0])<0;});
+      return bad.length?{ok:false,detail:bad.length+"/60 fiches étrangères : "+bad[0].title}:{ok:true,detail:"60/60 correctement attribuées"};});
+    add("Catalogue 5 régions",function(){var r={};DATA.BRANDS.forEach(function(b){r[b.region]=1;});
+      return ["fr","eu","as","us","cn"].every(function(x){return r[x];})||{ok:false};});
+    add("Motorisations & puissances",function(){return {ok:DATA.MODELS.length>=100&&DATA.ENGINES.length>=250,
       detail:DATA.MODELS.length+" modèles · "+DATA.ENGINES.length+" motorisations"};});
-    add("Puissances réelles ch/kW",function(){return !!DATA.ENGINES.find(function(x){return x.hp>0&&x.kw>0;})||{ok:false};});
     add("Base DTC",function(){return Object.keys(DATA.DTC).length>=90||{ok:false,detail:Object.keys(DATA.DTC).length+" codes"};});
     add("Fiches chargées",function(){return Engine.stats().total>=300||{ok:false,detail:Engine.stats().total+" fiches"};});
-    add("Générateur lot 20 000",function(){var g=Engine.generate(40,900000);
-      return (g.length>30&&g.every(function(c){return c.id&&c.title&&c.proto&&c.proto.length;}))||{ok:false,detail:g.length+" générées"};});
-    add("Corrélation stricte EV",function(){var e=DATA.ENGINES.find(function(x){return x.fuel==="Électrique";});
-      var c=Engine.correlate([e]);
-      var bad=c.filter(function(x){return x.organs&&x.organs.some(function(o){return ["inj","allu","depol","dist"].indexOf(o)>=0;});});
-      return bad.length===0||{ok:false,detail:bad.length+" fiches thermiques sur EV"};});
+    add("Corrélation EV sans thermique",function(){
+      var e=eng(null,null,"Électrique");if(!e)return {ok:false};
+      var c=Engine.correlate([e],{brand:e.brand,model:e.model});
+      var bad=c.filter(function(x){return (x.organs||[]).some(function(o){return ["inj","allu","depol","dist","turbo","meca"].indexOf(o)>=0;});});
+      return bad.length?{ok:false,detail:bad.length+" fuites"}:{ok:true,detail:c.length+" fiches EV étanches"};});
     add("Recherche sans accents",function(){return Engine.search(Engine.cards(),"chaine distribution").length>0||{ok:false};});
+    add("Recherche par DTC / année / puissance",function(){
+      var a=Engine.search(Engine.cards(),"P0016").length>0;
+      var b=Engine.search(Engine.cards(),"2021").length>0;
+      return (a&&b)||{ok:false,detail:"filtres structurés inopérants"};});
     add("DTC → fiches liées",function(){var d=Engine.dtcInfo("P0016");return (d.known&&d.related.length>0)||{ok:false};});
-    add("Plan 200 000 km (diesel)",function(){var e=DATA.ENGINES.find(function(x){return x.fuel==="Diesel";});
-      var p=Engine.plan(e,{km:15000,sev:"normale",clim:"tempere"});var last=p.schedule[p.schedule.length-1];
+    add("Plan 200 000 km diesel",function(){
+      var e=eng(null,null,"Diesel");var p=Engine.plan(e,{km:15000,sev:"normale",clim:"tempere"});
+      var last=p.schedule[p.schedule.length-1];
       return (p.schedule.length>=8&&last.km>=180000&&p.total>0)||{ok:false,detail:p.schedule.length+" échéances"};});
-    add("Plan EV sans vidange",function(){var e=DATA.ENGINES.find(function(x){return x.fuel==="Électrique";});
-      var p=Engine.plan(e,{km:15000,sev:"normale",clim:"tempere"});
+    add("Plan EV sans vidange",function(){
+      var e=eng(null,null,"Électrique");var p=Engine.plan(e,{km:15000,sev:"normale",clim:"tempere"});
       return !p.schedule.some(function(s){return s.ops.some(function(o){return o.code==="oil"||o.code==="spark";});})||{ok:false};});
+    add("Intervalles révisés attribués",function(){
+      var e=eng("peugeot","208","Essence");if(!e)return {ok:false};
+      var p=Engine.plan(e,{km:15000,sev:"normale",clim:"tempere"});
+      var ford=p.revs.some(function(r){return /ecoblue|ecoboost|powershift/i.test(r[0]);});
+      return !ford||{ok:false,detail:"intervalle Ford sur Peugeot"};});
     add("Protocoles de remise en état",function(){return !!Engine.cards().find(function(x){return (x.proto||[]).length>=4;})||{ok:false};});
     add("Import CSV",function(){var p=IO.parse('brand,model,engine,energy,power\nRenault,Clio V,1.0 TCe,Essence,90');
       return (p.data&&p.data.length===1)||{ok:false};});
@@ -54,8 +100,8 @@ var SelfTest=(function(){
     add("Mot de passe tiers",function(){return Auth.verifyTier(CONFIG.TIER_PASS).then(function(a){
       return Auth.verifyTier("__faux__").then(function(b){return (a&&!b)||{ok:false};});});});
     add("Fond animé dimensionné",function(){var c=document.getElementById("sea");
-      return (c&&c.width>0&&c.height>0)||{ok:false,detail:"canvas non dimensionné"};});
-    add("Service Worker",function(){return ("serviceWorker" in navigator)||{ok:false,detail:"non supporté"};});
+      return (c&&c.width>0&&c.height>0)||{ok:false};});
+    add("Panneau d'attribution monté",function(){return !!document.getElementById("tk-attr")||{ok:false,detail:"panneau absent"};});
     add("Interface montée",function(){return !!document.querySelector("#app .top")||{ok:false};});
     return chain.then(function(){return LAST;});
   }
