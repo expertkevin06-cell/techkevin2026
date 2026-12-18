@@ -1,14 +1,14 @@
 "use strict";
 var IO=(function(){
   var slug=DATA.slug,norm=DATA.norm;
-  function detect(text){
-    var t=text.trim();
+  function detect(t){
+    t=t.trim();
     if(t.charAt(0)==="{"||t.charAt(0)==="[")return "json";
     if(/^\s*<\?xml|^\s*<\w+[\s>]/.test(t))return "xml";
     if(t.indexOf(";")>=0&&t.indexOf("\n")>=0&&t.indexOf(",")<0)return "csv;";
     if(t.indexOf(",")>=0&&t.indexOf("\n")>=0)return "csv,";
     if(t.indexOf("\t")>=0&&t.indexOf("\n")>=0)return "tsv";
-    if(/\bconst\s+\w+\s*=/.test(t))return "js";
+    if(/\b(?:const|var|let)\s+\w+\s*=/.test(t))return "js";
     return "txt";
   }
   function splitLine(line,sep){
@@ -27,21 +27,23 @@ var IO=(function(){
   }
   function xml(text){
     try{var doc=new DOMParser().parseFromString(text,"text/xml");
-      var rows=Array.from(doc.querySelectorAll("*")).filter(function(e){return e.children.length>1;});
-      return rows.map(function(e){var o={};Array.from(e.children).forEach(function(c){o[norm(c.tagName).replace(/ /g,"_")]=c.textContent.trim();});return o;});
+      return Array.from(doc.querySelectorAll("*")).filter(function(e){return e.children.length>1;})
+        .map(function(e){var o={};Array.from(e.children).forEach(function(c){o[norm(c.tagName).replace(/ /g,"_")]=c.textContent.trim();});return o;});
     }catch(e){return [];}
   }
   function jsConsts(text){
-    var out={},re=/\b(?:const|var|let)\s+([A-Z_][A-Z0-9_]*)\s*=\s*/g,m;
+    var out={},re=/\b(?:const|var|let)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*/g,m;
     while((m=re.exec(text))){
-      var name=m[1],i=m.index+m[0].length,depth=0,inStr=false,q="",esc=false;
+      var name=m[1],i=m.index+m[0].length,depth=0,inStr=false,q="",esc=false,started=false;
       for(;i<text.length;i++){var c=text[i];
         if(esc){esc=false;continue;}if(c==="\\"){esc=true;continue;}
         if(inStr){if(c===q)inStr=false;continue;}
-        if(c==="'"||c==='"'||c==="`"){inStr=true;q=c;continue;}
-        if(c==="["||c==="{")depth++;
-        else if(c==="]"||c==="}"){depth--;if(depth===0){i++;break;}}}
-      var expr=text.slice(m.index+m[0].length,i);
+        if(c==="'"||c==='"'||c==="`"){inStr=true;q=c;started=true;continue;}
+        if(c==="["||c==="{"){depth++;started=true;}
+        else if(c==="]"||c==="}"){depth--;if(depth===0){i++;break;}}
+        else if(c===";"&&depth===0&&started){break;}
+      }
+      var expr=text.slice(m.index+m[0].length,i).replace(/;\s*$/,"");
       try{out[name]=new Function("return ("+expr+")")();}catch(e){}
     }
     return out;
@@ -61,10 +63,10 @@ var IO=(function(){
   var FUEL={essence:"Essence",petrol:"Essence",gasoline:"Essence",diesel:"Diesel",gazole:"Diesel",
     hybride:"Hybride",hybrid:"Hybride",hev:"Hybride",mhev:"Hybride",phev:"PHEV",
     electrique:"Électrique",electric:"Électrique",ev:"Électrique",bev:"Électrique",gpl:"GPL",lpg:"GPL"};
-  var REG={fr:"fr",francaise:"fr",française:"fr",france:"fr",eu:"eu",europeenne:"eu",européenne:"eu",europe:"eu",
-    as:"as",asiatique:"as",asia:"as",jp:"as",us:"us",americaine:"us",américaine:"us",usa:"us",cn:"cn",chinoise:"cn",china:"cn"};
+  var REG={fr:"fr",francaise:"fr",france:"fr",eu:"eu",europeenne:"eu",europe:"eu",
+    as:"as",asiatique:"as",asia:"as",jp:"as",us:"us",americaine:"us",usa:"us",cn:"cn",chinoise:"cn",china:"cn"};
   var KIND={rappel:"rappel",recall:"rappel",campagne:"campagne",campaign:"campagne",tsb:"tsb",bulletin:"tsb",panne:"panne",fault:"panne",issue:"panne"};
-  var SEV={critique:"critique",critical:"critique",4:"critique",eleve:"eleve",élevé:"eleve",high:"eleve",3:"eleve",
+  var SEV={critique:"critique",critical:"critique",4:"critique",eleve:"eleve",high:"eleve",3:"eleve",
     moyen:"moyen",medium:"moyen",2:"moyen",info:"info",low:"info",1:"info"};
   function g(o,keys,d){
     for(var i=0;i<keys.length;i++)for(var kk in o)
@@ -107,8 +109,8 @@ var IO=(function(){
     function walk(o){
       if(Array.isArray(o))return o.forEach(walk);
       if(o&&typeof o==="object"){
-        var keys=Object.keys(o).map(function(k){return norm(k);});
-        if(keys.some(function(k){return ["title","titre","name","nom","component","composant"].indexOf(k.replace(/ /g,"_"))>=0;}))pushCard(o);
+        var keys=Object.keys(o).map(function(k){return norm(k).replace(/ /g,"_");});
+        if(keys.some(function(k){return ["title","titre","name","nom","component","composant"].indexOf(k)>=0;}))pushCard(o);
         ["brands","marques","models","modeles","engines","motorisations","faults","pannes","recalls","rappels",
          "tsb","bulletins","issues","cards","fiches","cat","vehicles","vehicules","data","items","results"].forEach(function(k){
           for(var kk in o)if(norm(kk).replace(/ /g,"_")===k)walk(o[kk]);
@@ -150,9 +152,9 @@ var IO=(function(){
   }
   function exportCSV(cards){
     var head=["id","kind","sev","title","sym","dtc","src","y0","y1","organs","cost","hours","vehicle"];
-    function esc(v){return '"'+String(v==null?"":v).replace(/"/g,'""')+'"';}
-    var rows=cards.map(function(c){return head.map(function(k){return esc(Array.isArray(c[k])?c[k].join("|"):c[k]);}).join(",");});
-    download("techkevin2026-fiches.csv",[head.join(","),...rows].join("\n"),"text/csv;charset=utf-8");
+    function q(v){return '"'+String(v==null?"":v).replace(/"/g,'""')+'"';}
+    var rows=cards.map(function(c){return head.map(function(k){return q(Array.isArray(c[k])?c[k].join("|"):c[k]);}).join(",");});
+    download("techkevin2026-fiches.csv",[head.join(",")].concat(rows).join("\n"),"text/csv;charset=utf-8");
   }
   function cardText(c){
     return [c.title,"Nature : "+CONFIG.KIND[c.kind]+" · Sévérité : "+CONFIG.SEV[c.sev].n+" · "+c.y0+"–"+c.y1,
