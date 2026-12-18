@@ -12,22 +12,22 @@ function applies(o,f,md){
   if(o==="depol"&&f==="Essence")return /GPF|catalys/i.test(md[0]);
   return true;
 }
-function protocol(o,md,f){
+function protocol(o,f){
   var base={
-   meca:["Relever les défauts et les données gelées au diag","Contrôle visuel fuites, niveaux, durites, connectique","Mesure pression huile à chaud au manomètre mécanique","Test compression / étanchéité cylindres","Analyse huile (dilution, limaille, LDR)","Dépose partielle selon organe incriminé","Remplacement pièce + joints aux couples constructeur","Vidange normée + filtre, purge et réapprentissage","Essai routier instrumenté 30 min et relecture défauts"],
+   meca:["Relever les défauts et données gelées au diag","Contrôle visuel fuites, niveaux, durites, connectique","Mesure pression huile à chaud au manomètre mécanique","Test compression / étanchéité cylindres","Analyse huile (dilution, limaille, LDR)","Dépose partielle selon organe incriminé","Remplacement pièce + joints aux couples constructeur","Vidange normée + filtre, purge et réapprentissage","Essai routier instrumenté 30 min et relecture défauts"],
    dist:["Écoute à froid et lecture corrélation vilebrequin / AAC","Contrôle allongement au gabarit constructeur","Inspection tendeur, guides, déphaseurs","Dépose carter / couvre-culasse selon accès","Remplacement kit complet (chaîne ou courroie + galets + tendeur)","Contrôle pompe à huile et crépine si courroie humide","Calage aux outils constructeur, serrage aux couples","Vidange normée + filtre, réapprentissage","Essai 30 min, relecture corrélation"],
-   inj:["Lecture pression rail consigne / réel","Test débits retour injecteurs (éprouvettes ou diag)","Contrôle basse pression et filtre à carburant","Mesure résistance / isolement injecteurs","Contrôle alimentation 5 V capteur pression et faisceau","Remplacement composant hors tolérance","Codage / apprentissage injecteurs au diag","Essai en charge et relecture pression rail"],
+   inj:["Lecture pression rail consigne / réel","Test débits retour injecteurs","Contrôle basse pression et filtre à carburant","Mesure résistance / isolement injecteurs","Contrôle alimentation 5 V capteur pression et faisceau","Remplacement composant hors tolérance","Codage / apprentissage injecteurs au diag","Essai en charge et relecture pression rail"],
    allu:["Compteurs de ratés par cylindre au diag","Permutation bougie / bobine entre cylindres","Mesure résistance primaire bobine, alimentation","Contrôle écartement et état bougies","Compression du cylindre concerné","Remplacement composants défectueux","Effacement et essai sous charge"],
-   turbo:["Lecture suralimentation consigne / réel","Test étanchéité circuit suralimentation (fumigène / pression)","Contrôle jeu axial et radial turbo","Test actionneur wastegate / géométrie variable","Contrôle contre-pression échappement et EGR","Remplacement turbo ou actuateur","Réapprentissage butées actionneur","Essai en charge instrumenté"],
+   turbo:["Lecture suralimentation consigne / réel","Test étanchéité circuit suralimentation","Contrôle jeu axial et radial turbo","Test actionneur wastegate / géométrie variable","Contrôle contre-pression échappement et EGR","Remplacement turbo ou actuateur","Réapprentissage butées actionneur","Essai en charge instrumenté"],
    depol:["Lecture charge suie / cendres et ΔP FAP","Analyse qualité urée au réfractomètre","Test dosage injecteur urée et pression pompe","Comparaison capteurs NOx amont / aval","Contrôle vanne EGR consigne / réel et refroidisseur","Régénération forcée ou nettoyage / remplacement","MAJ calculateur dépollution","Cycle de régénération et essai autoroutier"],
    bva:["Lecture défauts TCU et pressions hydrauliques","Contrôle niveau, aspect et température huile boîte","Vidange huile normée + filtre / crépine","Test convertisseur (glissement) et électrovannes","Adaptation embrayages / rapports au diag","Remplacement mécatronique si hors tolérance","Essai routier avec suivi des rapports"],
    vibr:["Contrôle supports moteur / boîte","Inspection cardans, soufflets, transmissions","Équilibrage roues et contrôle voilage disque","Contrôle silentblocs et rotules","Remplacement pièce défectueuse","Essai routier à vitesses stabilisées"],
    frein:["Mesure épaisseur disques / plaquettes aux 4 roues","Contrôle niveau et teneur en eau du liquide de frein","Test assistance (dépression ou servo électrique)","Lecture capteurs pression et contacteur pédale","Purge / remplacement liquide DOT 4","Remplacement disques + plaquettes par essieu","Rodage et essai de freinage instrumenté"],
-   abs:["Lecture vitesses de roue au diag (comparaison 4 roues)","Contrôle couronne / cible et entrefer capteur","Mesure continuité faisceau capteur","Test commande pompe et relais bloc hydraulique","Nettoyage / remplacement capteur ou bloc","Effacement et essai avec activation ABS"],
-   airbag:["Débrancher la batterie 12 V, attendre 10 min (sécurité pyrotechnie)","Inspection connectique sous sièges et sous volant","Contrôle nappes et squibs selon procédure constructeur","Remplacement composant défectueux","Rebrancher, effacer crash data si autorisé","Contrôle extinction voyant airbag"],
+   abs:["Lecture vitesses de roue au diag (4 roues)","Contrôle couronne / cible et entrefer capteur","Mesure continuité faisceau capteur","Test commande pompe et relais bloc hydraulique","Nettoyage / remplacement capteur ou bloc","Effacement et essai avec activation ABS"],
+   airbag:["Débrancher la batterie 12 V, attendre 10 min","Inspection connectique sous sièges et sous volant","Contrôle nappes et squibs selon procédure constructeur","Remplacement composant défectueux","Rebrancher, effacer crash data si autorisé","Contrôle extinction voyant airbag"],
    ceint:["Débrancher 12 V, attendre 10 min","Contrôle prétensionneur et connecteur","Vérification ancrages et enrouleur","Remplacement selon campagne VIN","Effacement défauts, contrôle voyant"],
    siege:["Contrôle nappe capteur occupancy sous siège","Calibration capteur de poids au diag","Vérification activation / désactivation airbag passager","Remplacement nappe si coupée"],
-   train:["Lever le véhicule, roues suspendues","Inspection ressorts : fissures, corrosion, diamètre de fil","Contrôle amortisseurs (fuite, efficacité)","Jeu rotules / silentblocs au levier","Remplacement par paire (ressorts / amortisseurs)","Serrage aux couples, géométrie complète","Essai routier sur bosses"],
+   train:["Lever le véhicule, roues suspendues","Inspection ressorts : fissures, corrosion, diamètre de fil","Contrôle amortisseurs (fuite, efficacité)","Jeu rotules / silentblocs au levier","Remplacement par paire","Serrage aux couples, géométrie complète","Essai routier sur bosses"],
    dir:["Contrôle jeu volant moteur tournant","Inspection crémaillère, biellettes, soufflets","Test assistance et capteur de couple","Contrôle alimentation EPS et masses","Calibration ADAS si capteur angle touché","Remplacement composant + géométrie"],
    ouvr:["Test ouverture / fermeture électronique","Contrôle module de porte et alimentation","MAJ logiciel module","Remplacement poignée / actionneur","Essai cyclage"],
    cle:["Contrôle pile télécommande et antenne","Test reconnaissance clé au diag","Contrôle alimentation module antidémarrage","Reprogrammation / appairage clé"],
@@ -53,10 +53,13 @@ function partsFor(o){
   var m={dist:"Kit distribution, tendeur, galets",inj:"Injecteurs, pompe HP, filtre",allu:"Bougies, bobines",
    turbo:"Turbo, actuateur, durites",depol:"Vanne EGR, FAP, injecteur urée, capteur NOx",
    bva:"Mécatronique, huile boîte, filtre",frein:"Disques, plaquettes, DOT 4",abs:"Capteur roue, bloc ABS",
-   airbag:"Inflateur, connectique SRS",train:"Ressorts, amortisseurs, coupelles",dir:"Crémaillère, biellettes",
-   b12:"Batterie 12 V AGM/EFB",b48:"Batterie 48 V, DC-DC, ISG",bhv:"Modules pack HV, contacteurs",
-   charge:"OBC / ICCU, verrou, câble",refr:"Thermostat, pompe, LDR",adas:"Calibration, support radar",
-   ecran:"MCU, écran",carb:"Joints, évacuations"};
+   airbag:"Inflateur, connectique SRS",ceint:"Prétensionneur, ancrage",siege:"Nappe occupancy",
+   train:"Ressorts, amortisseurs, coupelles",dir:"Crémaillère, biellettes",ouvr:"Poignée, actionneur",
+   cle:"Clé, module antidémarrage",b12:"Batterie 12 V AGM/EFB",b48:"Batterie 48 V, DC-DC, ISG",
+   bhv:"Modules pack HV, contacteurs",charge:"OBC / ICCU, verrou, câble",auto:"Modules pack, BMS",
+   refr:"Thermostat, pompe, LDR",adas:"Calibration, support radar",cam:"Caméra, faisceau",
+   ota:"MAJ logicielle",ecran:"MCU, écran",ecl:"Optique, module",carb:"Joints, évacuations",
+   vibr:"Supports, cardans",meca:"Joints, pièces moteur"};
   return m[o]||"Pièces selon diagnostic";
 }
 function seedCards(){
@@ -79,7 +82,7 @@ function seedCards(){
           kind:/rupture|incendie|Takata/i.test(md[0])?"rappel":(/TSB|révis/i.test(md[0])?"tsb":"panne"),
           sev:md[3]>=4?"critique":md[3]===3?"eleve":"moyen",y0:CONFIG.Y0,y1:CONFIG.Y1,
           title:md[0]+" — "+f,sym:md[1],dtc:md[2]||[],src:"Protocole atelier transversal",
-          organs:[o],proto:protocol(o,md,f),parts:partsFor(o),cost:md[4]||0,hours:md[5]||0});
+          organs:[o],proto:protocol(o,f),parts:partsFor(o),cost:md[4]||0,hours:md[5]||0});
       });
     });
   });
@@ -95,18 +98,18 @@ function generate(count,startIndex){
     var modes=MODES[organ].filter(function(m){return applies(organ,fuel,m);});
     var md=modes[Math.floor(r()*modes.length)];
     var y0=Math.max(eng.y0,CONFIG.Y0),y1=Math.min(eng.y1,CONFIG.Y1);
-    var kindRoll=r(),kind=kindRoll<.14?"rappel":kindRoll<.34?"campagne":kindRoll<.56?"tsb":"panne";
+    var kr=r(),kind=kr<.14?"rappel":kr<.34?"campagne":kr<.56?"tsb":"panne";
     var srcMap={rappel:["Rappel Conso","Safety Gate","NHTSA","KBA","DVSA"],
       campagne:["Campagne constructeur","Campagne "+eng.brandName,"Bulletin technique constructeur"],
       tsb:["TSB "+eng.brandName,"Bulletin technique atelier","Note technique "+eng.code],
       panne:["Retour terrain atelier","Base pannes connues","Expertise "+eng.brandName]};
     var src=srcMap[kind][Math.floor(r()*srcMap[kind].length)];
-    var variant=Math.floor(r()*4);
-    var suffix=[""," — lot "+(1+Math.floor(idx/n))," — série "+eng.code," — "+(y0+Math.floor(r()*(y1-y0+1)))][variant];
+    var v=Math.floor(r()*4);
+    var suffix=[""," — lot "+(1+Math.floor(idx/n))," — série "+eng.code," — "+(y0+Math.floor(r()*(y1-y0+1)))][v];
     out.push({id:"GEN-"+String(idx).padStart(7,"0"),origin:"gen",idx:idx,scope:"engine",
       brands:[eng.brand],targets:[eng.model],engPat:norm(eng.label),famKey:eng.famKey,engKey:eng.key,fuel:fuel,
       kind:kind,sev:md[3]>=4?"critique":md[3]===3?"eleve":md[3]===2?"moyen":"info",y0:y0,y1:y1,
-      title:md[0]+suffix,sym:md[1],dtc:md[2]||[],src:src,organs:[organ],proto:protocol(organ,md,fuel),
+      title:md[0]+suffix,sym:md[1],dtc:md[2]||[],src:src,organs:[organ],proto:protocol(organ,fuel),
       parts:partsFor(organ),cost:Math.round((md[4]||0)*(0.85+r()*0.4)),hours:Math.round((md[5]||0)*(0.85+r()*0.4)),
       vehicle:eng.brandName+" "+eng.modelName+" · "+eng.label+" "+eng.hp+" ch · "+eng.code});
   }
@@ -295,9 +298,10 @@ function ingest(items,origin){
     if(ids[id]){merged++;return;}
     ids[id]=1;
     var c={origin:origin||"import",scope:it.scope||"brand",brands:it.brands||[],targets:it.targets||[],
-      kind:it.kind||"panne",sev:it.sev||"moyen",y0:it.y0||CONFIG.Y0,y1:it.y1||CONFIG.Y1,
-      title:it.title||"Fiche importée",sym:it.sym||"",dtc:it.dtc||[],src:it.src||"Import",
-      organs:it.organs||[],proto:it.proto||[],parts:it.parts||"",cost:it.cost||0,hours:it.hours||0};
+      kind:CONFIG.KIND[it.kind]?it.kind:"panne",sev:CONFIG.SEV[it.sev]?it.sev:"moyen",
+      y0:it.y0||CONFIG.Y0,y1:it.y1||CONFIG.Y1,title:it.title||"Fiche importée",sym:it.sym||"",
+      dtc:it.dtc||[],src:it.src||"Import",organs:it.organs||[],proto:it.proto||[],
+      parts:it.parts||"",cost:it.cost||0,hours:it.hours||0};
     for(var k in it)if(it.hasOwnProperty(k))c[k]=it[k];
     c.id=id;CARDS.push(c);added++;
   });
