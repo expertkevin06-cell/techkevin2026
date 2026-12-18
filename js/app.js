@@ -24,10 +24,11 @@ function saveBlob(name,blob){
   document.body.appendChild(a);a.click();
   setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},600);
 }
+var TIER_COLOR={100:"#12e3b2",85:"#9dff3d",80:"#31d0ff",70:"#31d0ff",60:"#ffb020",45:"#a06bff",30:"#7ba7bf"};
 
 var App={
   sel:{brand:"",model:"",year:"",fam:"",hp:""},
-  filt:{q:"",sev:[],kind:"",organs:[],sort:"sev",done:false,region:""},
+  filt:{q:"",sev:[],kind:"",organs:[],sort:"pert",done:false,region:"",tier:""},
   use:{km:15000,sev:"normale",clim:"tempere"},
   page:0,view:"bench",adminTab:"lots",plan:null,notes:{},deferred:null,poll:null,busy:false,
   selIds:[],undoStack:[],views:[],notesVer:0,_cache:{key:"",val:null},_qTimer:null,
@@ -50,30 +51,25 @@ var App={
       window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();self.deferred=e;});
       window.addEventListener("online",function(){self.net();self.pollNow();});
       window.addEventListener("offline",function(){self.net();});
-    }).catch(function(e){
-      self.crash("Initialisation",e);
-    });
+    }).catch(function(e){self.crash("Initialisation",e);});
   },
 
   crash:function(where,e){
-    var msg=(e&&e.message)||String(e);
-    var loc="";
+    var msg=(e&&e.message)||String(e),loc="";
     var m=((e&&e.stack)||"").match(/([^\/\s(]+\.js):(\d+):(\d+)/);
     if(m)loc=m[1]+":"+m[2]+":"+m[3];
     if(window.TKBoot&&TKBoot.report)try{TKBoot.report().push({level:"fail",module:where,message:msg,where:loc});}catch(_){}
     var app=$("#app");if(!app)return;
     app.hidden=false;
     app.innerHTML='<main style="max-width:640px;padding-top:8vh"><div class="card hero">'+
-      '<h1>⚠ Incident d\'affichage</h1>'+
-      '<p class="mut">'+esc(where)+' — '+esc(msg)+'</p>'+
+      '<h1>⚠ Incident d\'affichage</h1><p class="mut">'+esc(where)+' — '+esc(msg)+'</p>'+
       (loc?'<code class="dw">'+esc(loc)+'</code>':'')+
       '<div class="row" style="margin-top:.9rem">'+
       '<button class="btn" data-a="recover">↻ Réessayer l\'affichage</button>'+
       '<button class="btn ghost" data-a="nav" data-v="faults">⚠ Liste des pannes</button>'+
       '<button class="btn ghost" data-a="purge">🧹 Purger cache + SW</button>'+
       '<button class="btn ghost" data-a="logout">Quitter la session</button></div>'+
-      '<p class="mut" style="margin-top:.8rem">La base reste intacte. Si l\'incident persiste, purgez le cache puis rechargez.</p>'+
-      '</div></main>';
+      '<p class="mut" style="margin-top:.8rem">La base reste intacte. Si l\'incident persiste, purgez le cache puis rechargez.</p></div></main>';
     toast("Incident : "+msg,"bad");
   },
 
@@ -161,16 +157,12 @@ var App={
     this.net();
     function wipe(){["ap","tp","tc"].forEach(function(i){var e=document.getElementById(i);if(e){e.value="";e.setAttribute("value","");}});}
     wipe();setTimeout(wipe,150);setTimeout(wipe,600);
-
     function enter(ok,box,okMsg){
       if(!ok){box.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Mot de passe ou code incorrect.</div>';return;}
-      if(!Session.get()){
-        box.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Session refusée par le stockage. Purgez le cache puis réessayez.</div>';
-        return;
-      }
+      if(!Session.get()){box.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Session refusée par le stockage. Purgez le cache puis réessayez.</div>';return;}
       box.innerHTML='<div class="mut" style="color:var(--teal);margin-top:.4rem">✓ '+okMsg+' — ouverture…</div>';
       nav("#/bench");
-      setTimeout(function(){ if(!document.querySelector("#app .top")) self.route(); },120);
+      setTimeout(function(){if(!document.querySelector("#app .top"))self.route();},120);
     }
     $("#la").onclick=function(){
       var b=$("#ea");b.innerHTML='<div class="mut" style="margin-top:.4rem">Vérification…</div>';
@@ -207,20 +199,45 @@ var App={
     sc.onclick=function(){d.remove();sc.hidden=true;};
   },
 
+  ctx:function(){
+    return {brand:this.sel.brand||"",model:this.sel.model||"",year:this.sel.year||"",
+      fam:this.sel.fam||"",hp:this.sel.hp||""};
+  },
   engines:function(){
     var s=this.sel;
     return DATA.ENGINES.filter(function(e){
       return (!s.brand||e.brand===s.brand)&&(!s.model||e.model===s.model)&&
-        (!s.year||(e.y0<=+s.year&&e.y1>=+s.year))&&(!s.fam||e.famKey===s.fam)&&(!s.hp||e.hp===+s.hp);
+        (!s.year||(e.y0<=+s.year&&e.y1>=+s.year))&&(!s.fam||Engine.familyId(e)===s.fam)&&(!s.hp||e.hp===+s.hp);
     });
   },
-  ready:function(){var s=this.sel;return !!(s.brand&&s.model&&s.fam&&s.hp);},
+  ready:function(){var s=this.sel;return !!(s.brand&&s.model&&s.year&&s.fam&&s.hp);},
+  axes:function(){
+    var s=this.sel,b=s.brand?DATA.BRANDS.find(function(x){return x.id===s.brand;}):null;
+    var m=s.model?DATA.MODELS.find(function(x){return x.id===s.model;}):null;
+    var e=this.engines()[0];
+    return [
+      {k:"brand",n:"Marque",v:b?b.name:"",ok:!!s.brand},
+      {k:"model",n:"Modèle",v:m?m.name:"",ok:!!s.model},
+      {k:"year",n:"Millésime",v:s.year||"",ok:!!s.year},
+      {k:"fam",n:"Motorisation",v:e?e.label+" · "+(e.ev?e.disp+" kWh":e.disp+" cm³"):"",ok:!!s.fam},
+      {k:"hp",n:"Puissance",v:s.hp?s.hp+" ch"+(e?" / "+e.kw+" kW":""):"",ok:!!s.hp}
+    ];
+  },
   invalidate:function(){this._cache={key:"",val:null};},
   currentCards:function(){
     var key=JSON.stringify([this.sel,this.filt,Engine.stats().total,this.notesVer]);
     if(this._cache.key===key)return this._cache.val;
-    var c=Engine.correlate(this.engines()),f=this.filt,notes=this.notes;
+    var c=Engine.correlate(this.engines(),this.ctx()),f=this.filt,notes=this.notes;
     if(f.q)c=Engine.search(c,f.q);
+    if(f.tier)c=c.filter(function(x){
+      var t=x._m?x._m.tier:45;
+      if(f.tier==="exact")return t>=80;
+      if(f.tier==="family")return t===85||t===80;
+      if(f.tier==="model")return t===60;
+      if(f.tier==="brand")return t===45;
+      if(f.tier==="rule")return t===30;
+      return true;
+    });
     if(f.sev.length)c=c.filter(function(x){return f.sev.indexOf(x.sev)>=0;});
     if(f.kind)c=c.filter(function(x){return x.kind===f.kind;});
     if(f.organs.length)c=c.filter(function(x){return (x.organs||[]).some(function(o){return f.organs.indexOf(o)>=0;});});
@@ -231,6 +248,38 @@ var App={
   },
   pageCards:function(){return this.currentCards().slice(this.page*CONFIG.PAGE,(this.page+1)*CONFIG.PAGE);},
   selectedCards:function(){var ids=this.selIds;return Engine.cards().filter(function(c){return ids.indexOf(c.id)>=0;});},
+
+  corrPanel:function(cards){
+    var ax=this.axes(),f=Engine.facets(cards),self=this;
+    var locked=ax.filter(function(a){return a.ok;}).length;
+    var chips=ax.map(function(a){
+      return '<span class="tag" style="border-color:'+(a.ok?"#12e3b2":"var(--line2)")+';color:'+(a.ok?"#12e3b2":"var(--mut)")+'">'+
+      (a.ok?"✓":"○")+' '+a.n+(a.v?" · "+esc(a.v):"")+'</span>';
+    }).join("");
+    var tiers=[[100,"Moteur exact"],[85,"Famille moteur"],[80,"Code moteur"],[60,"Modèle"],[45,"Marque"],[30,"Technologie"]];
+    var bars=tiers.map(function(t){
+      var n=f.tier[t[0]]||0;if(!n)return "";
+      var pct=cards.length?Math.round(n/cards.length*100):0;
+      return '<div style="margin-top:.35rem"><div class="row" style="justify-content:space-between;font-size:.76rem">'+
+      '<span style="color:'+TIER_COLOR[t[0]]+'">'+t[1]+'</span><span class="mut">'+nf(n)+' · '+pct+'%</span></div>'+
+      '<div class="bar" style="height:6px;margin-top:.15rem"><i style="width:'+pct+'%;background:'+TIER_COLOR[t[0]]+'"></i></div></div>';
+    }).join("");
+    var precision=[["","Toutes précisions"],["exact","Moteur / code"],["family","Famille"],["model","Modèle"],["brand","Marque"],["rule","Technologie"]];
+    return '<div class="card"><div class="row"><h2>🎯 Corrélation à 5 axes</h2><div class="sp"></div>'+
+      '<span class="pill '+(locked===5?"on":"")+'">'+locked+'/5 axes verrouillés</span>'+
+      '<span class="pill">'+nf(cards.length)+' fiche(s)</span></div>'+
+      '<div class="row" style="margin-top:.5rem">'+chips+'</div>'+
+      '<p class="mut" style="margin-top:.5rem">'+(locked===5?
+        "Corrélation complète : seules les fiches compatibles avec ce millésime, cette famille moteur et cette puissance exacte sont retenues, classées par précision.":
+        "Verrouillez les 5 axes pour restreindre aux fiches du moteur exact et de la puissance exacte. Les niveaux inférieurs restent affichés avec leur justification.")+'</p>'+
+      (cards.length?bars:'<p class="mut" style="margin-top:.5rem">Aucune fiche sur ce périmètre.</p>')+
+      '<div class="row" style="margin-top:.7rem"><span class="mut">Précision</span>'+
+      precision.map(function(p){
+        return '<button class="btn sm '+(self.filt.tier===p[0]?"":"ghost")+'" data-a="tier" data-t="'+p[0]+'">'+p[1]+'</button>';
+      }).join("")+'</div>'+
+      (f.exact||f.family?'<p class="mut" style="margin-top:.5rem">'+nf(f.exact)+' fiche(s) moteur/code exact · '+nf(f.family)+' famille moteur · '+nf(f.model)+' modèle · '+nf(f.brand)+' marque · '+nf(f.rule)+' technologie</p>':'')+
+      '</div>';
+  },
 
   filtersBlock:function(){
     var f=this.filt;
@@ -244,8 +293,8 @@ var App={
   },
   sortSelect:function(){
     var f=this.filt;
-    return '<select id="f-sort" style="max-width:170px">'+
-    [["sev","Tri sévérité"],["year","Année ↓"],["alpha","A → Z"],["src","Source"],["cost","Coût ↓"]]
+    return '<select id="f-sort" style="max-width:180px">'+
+    [["pert","Pertinence corrélation"],["sev","Tri sévérité"],["year","Année ↓"],["alpha","A → Z"],["src","Source"],["cost","Coût ↓"]]
     .map(function(o){return '<option value="'+o[0]+'" '+(f.sort===o[0]?"selected":"")+'>'+o[1]+'</option>';}).join("")+'</select>';
   },
   kindSelect:function(){
@@ -258,7 +307,7 @@ var App={
     var v=this.views;
     return '<div class="card"><div class="row"><h2>💾 Vues mémorisées</h2><div class="sp"></div>'+
     '<span class="pill">'+v.length+' vue(s)</span></div>'+
-    '<p class="mut">Enregistrez une combinaison véhicule + filtres + usage pour la retrouver instantanément.</p>'+
+    '<p class="mut">Enregistrez les 5 axes + filtres + usage pour retrouver un véhicule exact instantanément.</p>'+
     '<div class="row" style="margin-top:.6rem">'+
     '<select id="view-pick" style="flex:1;min-width:200px" '+(v.length?"":"disabled")+'>'+
     (v.length?v.map(function(x,i){return '<option value="'+i+'">'+esc(x.name)+'</option>';}).join(""):'<option>Aucune vue enregistrée</option>')+'</select>'+
@@ -275,14 +324,14 @@ var App={
     var models=b?DATA.MODELS.filter(function(m){return m.brand===b.id&&(!s.year||m.engines.some(function(e){return e.y0<=+s.year&&e.y1>=+s.year;}));}):[];
     var m=s.model?DATA.MODELS.find(function(x){return x.id===s.model;}):null;
     var years=m?Array.from(new Set(m.engines.reduce(function(a,e){for(var y=Math.max(e.y0,CONFIG.Y0);y<=Math.min(e.y1,CONFIG.Y1);y++)a.push(y);return a;},[]))).sort(function(a,c){return c-a;}):[];
-    var fams=m?Array.from(new Map(m.engines.filter(function(e){return !s.year||(e.y0<=+s.year&&e.y1>=+s.year);}).map(function(e){return [e.famKey,e];})).values()):[];
-    var hps=m?m.engines.filter(function(e){return (!s.year||(e.y0<=+s.year&&e.y1>=+s.year))&&(!s.fam||e.famKey===s.fam);}):[];
+    var fams=m?Array.from(new Map(m.engines.filter(function(e){return !s.year||(e.y0<=+s.year&&e.y1>=+s.year);}).map(function(e){return [Engine.familyId(e),e];})).values()):[];
+    var hps=m?m.engines.filter(function(e){return (!s.year||(e.y0<=+s.year&&e.y1>=+s.year))&&(!s.fam||Engine.familyId(e)===s.fam);}):[];
     var e=list[0],crit=cards.filter(function(c){return c.sev==="critique";}).length;
     var regs=Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];var n=DATA.BRANDS.filter(function(x){return x.region===k;}).length;
       return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+' · '+n+'</span>';}).join("");
     return '<div class="card hero"><div class="row"><h1>🎛 Banc de diagnostic expert</h1><div class="sp"></div>'+
     '<span class="pill">'+nf(Engine.stats().total)+' fiches · '+nf(DATA.ENGINES.length)+' motorisations</span></div>'+
-    '<p class="mut">Corrélation stricte marque → modèle → millésime → motorisation → puissance. Les protocoles transversaux ne s\'activent que si l\'énergie et la technologie réelles correspondent.</p>'+
+    '<p class="mut">Corrélation stricte marque → modèle → millésime → motorisation → puissance. Chaque fiche retenue indique son niveau de précision et la justification du lien.</p>'+
     '<div class="row" style="margin-top:.6rem">'+regs+'</div>'+
     '<div class="grid g5" style="margin-top:.9rem">'+
     '<div><label>1 · Marque</label><select id="s-brand"><option value="">Toutes les marques</option>'+
@@ -292,21 +341,22 @@ var App={
     '<div><label>3 · Millésime</label><select id="s-year" '+(m?"":"disabled")+'><option value="">Toutes années</option>'+
     years.map(function(y){return '<option '+(s.year==y?"selected":"")+'>'+y+'</option>';}).join("")+'</select></div>'+
     '<div><label>4 · Cylindrée / type</label><select id="s-fam" '+(m?"":"disabled")+'><option value="">Toutes motorisations</option>'+
-    fams.map(function(x){return '<option value="'+x.famKey+'" '+(s.fam===x.famKey?"selected":"")+'>'+esc(x.label)+' · '+(x.ev?x.disp+" kWh":x.disp+" cm³")+'</option>';}).join("")+'</select></div>'+
+    fams.map(function(x){var fid=Engine.familyId(x);return '<option value="'+fid+'" '+(s.fam===fid?"selected":"")+'>'+esc(x.label)+' · '+(x.ev?x.disp+" kWh":x.disp+" cm³")+' · '+esc(x.fuel)+'</option>';}).join("")+'</select></div>'+
     '<div><label>5 · Puissance réelle</label><select id="s-hp" '+(m?"":"disabled")+'><option value="">Toutes puissances</option>'+
     Array.from(new Map(hps.map(function(x){return [x.hp+"-"+x.code,x];})).values()).sort(function(a,c){return a.hp-c.hp;}).map(function(x){return '<option value="'+x.hp+'" '+(s.hp==x.hp?"selected":"")+'>'+x.hp+' ch · '+x.kw+' kW · '+esc(x.code)+'</option>';}).join("")+'</select></div></div>'+
     '<div class="row" style="margin-top:.7rem"><button class="btn ghost sm" data-a="reset-sel">↺ Nouvelle recherche</button>'+
     '<button class="btn ghost sm" data-a="rand">🎲 Véhicule au hasard</button>'+
     (this.ready()?'<button class="btn sm" data-a="to-care">🔧 Plan d\'entretien</button>':'')+
-    '<div class="sp"></div><span class="pill '+(this.ready()?"on":"")+'">'+(this.ready()?list.length+" motorisation corrélée":(list.length?list.length+" motorisation(s) — affinez":"aucune sélection"))+'</span></div>'+
+    '<div class="sp"></div><span class="pill '+(this.ready()?"on":"")+'">'+(this.ready()?list.length+" motorisation exacte":(list.length?list.length+" motorisation(s) — affinez":"aucune sélection"))+'</span></div>'+
     (e?'<div class="row" style="margin-top:.6rem"><span class="tag c">'+esc(e.brandName)+' '+esc(e.modelName)+'</span>'+
       '<span class="tag">'+esc(e.label)+' · '+e.hp+' ch / '+e.kw+' kW</span><span class="tag a">'+esc(e.code)+'</span>'+
       '<span class="tag g">'+esc(e.fuel)+'</span><span class="tag v">'+esc(e.dist)+'</span>'+
       '<span class="tag">'+(e.nm?e.nm+" N·m":"—")+'</span><span class="tag">'+esc(e.tech)+'</span>'+
       '<span class="tag">'+e.y0+'–'+e.y1+'</span><span class="tag l">'+esc(e.seg)+'</span></div>':'')+'</div>'+
+    this.corrPanel(cards)+
     '<div class="card"><div class="row"><h2>🔎 Recherche & filtres</h2><div class="sp"></div>'+
     '<span class="pill">'+nf(cards.length)+' résultat(s)'+(crit?" · "+crit+" critique(s)":"")+'</span></div>'+
-    '<div class="row" style="margin-top:.5rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="Symptôme, organe, DTC, TSB… (sans accent : « skoda », « chaine »)" style="flex:1;min-width:240px" autocomplete="off">'+
+    '<div class="row" style="margin-top:.5rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="Symptôme, organe, DTC (P0016), année (2021), puissance (130ch), code moteur…" style="flex:1;min-width:240px" autocomplete="off">'+
     this.kindSelect()+this.sortSelect()+'</div>'+this.filtersBlock()+'</div>'+
     this.viewsBlock()+this.seaDock()+
     (this.ready()?this.careSummary():"")+
@@ -349,8 +399,10 @@ var App={
   },
 
   cardList:function(cards){
-    if(!cards.length)return '<div class="card empty"><div class="ico">🔍</div><p>Aucune fiche pour cette combinaison.<br>Élargissez la sélection, retirez un filtre ou lancez un lot de 20 000 fiches.</p>'+
-      (admin()?'<button class="btn" data-a="batch" style="margin-top:.7rem">⚡ Générer 20 000 fiches</button>':'')+this.bulkBar()+'</div>';
+    if(!cards.length)return '<div class="card empty"><div class="ico">🔍</div><p>Aucune fiche pour cette combinaison de 5 axes.<br>Retirez le filtre de précision, élargissez le millésime ou lancez un lot de 20 000 fiches.</p>'+
+      '<div class="row" style="justify-content:center;margin-top:.7rem">'+
+      (this.filt.tier?'<button class="btn ghost" data-a="tier" data-t="">Toutes précisions</button>':'')+
+      (admin()?'<button class="btn" data-a="batch">⚡ Générer 20 000 fiches</button>':'')+'</div>'+this.bulkBar()+'</div>';
     var page=cards.slice(this.page*CONFIG.PAGE,(this.page+1)*CONFIG.PAGE),pages=Math.ceil(cards.length/CONFIG.PAGE);
     var allSel=page.length&&page.every(function(c){return App.selIds.indexOf(c.id)>=0;});
     return '<div class="card"><div class="row"><h2>⚠ Fiches corrélées</h2><div class="sp"></div>'+
@@ -369,18 +421,21 @@ var App={
     var done=App.notes[c.id]&&App.notes[c.id].done;
     var picked=App.selIds.indexOf(c.id)>=0;
     var om=(c.organs||[]).map(function(o){return DATA.ORGMAP[o];}).filter(Boolean);
-    return '<article class="fiche k-'+c.sev+(done?" done":"")+'" data-a="open" data-id="'+esc(c.id)+'" tabindex="0" style="'+(picked?"border-color:var(--cyan);box-shadow:0 0 0 2px #31d0ff44":"")+'">'+
+    var m=c._m,tc=m?(TIER_COLOR[m.tier]||"#7ba7bf"):"#7ba7bf";
+    return '<article class="fiche k-'+c.sev+(done?" done":"")+'" data-a="open" data-id="'+esc(c.id)+'" tabindex="0" style="'+(picked?"border-color:var(--cyan);box-shadow:0 0 0 2px #31d0ff44":"border-left-color:"+tc)+'">'+
     '<label style="float:right;margin:0;display:flex;align-items:center;gap:.3rem;font-size:.68rem;color:var(--mut);text-transform:none;letter-spacing:0">'+
     '<input type="checkbox" data-a="sel" data-id="'+esc(c.id)+'" '+(picked?"checked":"")+' aria-label="Sélectionner la fiche"></label>'+
     '<div class="meta"><span class="sev s-'+c.sev+'"></span><b>'+CONFIG.SEV[c.sev].n+'</b>'+
     '<span class="tag '+(c.kind==="rappel"?"r":c.kind==="campagne"?"a":c.kind==="tsb"?"v":"c")+'">'+CONFIG.KIND[c.kind]+'</span>'+
+    (m?'<span class="tag" style="border-color:'+tc+';color:'+tc+'">'+esc(m.label)+'</span>':'')+
     '<span class="tag">'+c.y0+'–'+c.y1+'</span>'+
-    '<span class="tag">'+(c.scope==="engine"?"Moteur exact":c.scope==="model"?"Modèle":c.scope==="rule"?"Technologie":"Marque")+'</span>'+
+    (c.hpRange?'<span class="tag a">'+c.hpRange[0]+'–'+c.hpRange[1]+' ch</span>':'')+
     (done?'<span class="tag g">Traitée</span>':'')+
     (c.cost?'<span class="tag a">'+nf(c.cost)+' €</span>':'')+
     (c.hours?'<span class="tag">'+hm(c.hours)+'</span>':'')+'</div>'+
     '<h3>'+esc(c.title)+'</h3><div>'+om.slice(0,4).map(function(o){return '<span class="tag" style="border-color:'+o.c+';color:'+o.c+'">'+o.i+' '+o.n+'</span>';}).join("")+'</div>'+
     '<p class="sym">'+esc(String(c.sym).slice(0,190))+'</p>'+
+    (m&&m.reasons?'<p class="tiny" style="margin-top:.3rem;color:'+tc+'">↳ '+esc(m.reasons.slice(0,3).join(" · "))+'</p>':'')+
     '<div class="meta" style="margin-top:.35rem">'+(c.dtc||[]).slice(0,6).map(function(d){return '<span class="code" style="font-size:.72rem">'+esc(d)+'</span>';}).join(" ")+
     '<span class="mut">· '+esc(c.src)+'</span></div>'+
     (c.vehicle?'<div class="tiny" style="margin-top:.25rem">'+esc(c.vehicle)+'</div>':'')+'</article>';
@@ -390,16 +445,25 @@ var App={
     var c=Engine.cards().find(function(x){return x.id===id;});if(!c)return;
     var om=(c.organs||[]).map(function(o){return DATA.ORGMAP[o];}).filter(Boolean);
     var rel=(c.dtc||[]).map(function(d){return Engine.dtcInfo(d);}).filter(function(d){return d.known;});
-    var done=this.notes[c.id]&&this.notes[c.id].done;
+    var done=this.notes[c.id]&&this.notes[c.id].done,m=c._m;
     var old=$("#dw");if(old)old.remove();
     var d=document.createElement("div");d.className="drawer";d.id="dw";
+    var tc=m?(TIER_COLOR[m.tier]||"#7ba7bf"):"#7ba7bf";
     d.innerHTML='<button class="btn sm ghost close" data-a="close">✕ Fermer</button>'+
     '<div class="row"><span class="sev s-'+c.sev+'"></span><b>'+CONFIG.SEV[c.sev].n+'</b>'+
     '<span class="tag '+(c.kind==="rappel"?"r":c.kind==="campagne"?"a":c.kind==="tsb"?"v":"c")+'">'+CONFIG.KIND[c.kind]+'</span>'+
-    '<span class="tag">'+c.y0+'–'+c.y1+'</span></div>'+
+    '<span class="tag">'+c.y0+'–'+c.y1+'</span>'+
+    (m?'<span class="tag" style="border-color:'+tc+';color:'+tc+'">'+esc(m.label)+'</span>':'')+'</div>'+
     '<h2 style="margin:.5rem 0">'+esc(c.title)+'</h2>'+
     (c.vehicle?'<p class="mut">'+esc(c.vehicle)+'</p>':'')+
     '<div style="margin:.4rem 0">'+om.map(function(o){return '<span class="tag" style="border-color:'+o.c+';color:'+o.c+'">'+o.i+' '+o.n+'</span>';}).join("")+'</div>'+
+    (m?'<div class="card" style="margin:.7rem 0;border-color:'+tc+'"><h3>🎯 Pourquoi cette fiche est corrélée</h3>'+
+      '<div class="row" style="margin-top:.4rem"><span class="tag" style="border-color:'+tc+';color:'+tc+'">'+esc(m.label)+'</span>'+
+      '<span class="tag">Score '+m.score+'</span>'+(m.year?'<span class="tag a">Millésime '+m.year+'</span>':'')+
+      (m.hp?'<span class="tag a">'+m.hp+' ch</span>':'')+'</div>'+
+      '<ul style="margin-top:.5rem;padding-left:1.1rem;font-size:.84rem">'+m.reasons.map(function(r){return '<li style="margin:.2rem 0">'+esc(r)+'</li>';}).join("")+'</ul>'+
+      (m.engine?'<p class="mut" style="margin-top:.4rem">Véhicule de référence : '+esc(m.engine.brand+" "+m.engine.model+" · "+m.engine.label+" "+m.engine.hp+" ch / "+m.engine.kw+" kW · "+m.engine.code+" · "+m.engine.fuel+" · "+m.engine.dist)+'</p>':'')+
+      '</div>':'')+
     '<div class="card" style="margin:.7rem 0"><h3>🩺 Symptômes</h3><p style="font-size:.88rem;margin-top:.3rem">'+esc(c.sym)+'</p></div>'+
     (rel.length?'<div class="card" style="margin:.7rem 0"><h3>🔎 Codes DTC liés</h3>'+
       rel.map(function(r){return '<div style="margin-top:.5rem"><span class="code">'+esc(r.code)+'</span> <b>'+esc(r.label)+'</b>'+
@@ -411,6 +475,7 @@ var App={
     '<div class="card stat"><b>'+hm(c.hours||0)+'</b><span>Temps atelier</span></div>'+
     '<div class="card stat"><b>'+(c.dtc||[]).length+'</b><span>DTC liés</span></div></div>'+
     '<div class="card"><h3>📦 Pièces à prévoir</h3><p style="font-size:.88rem;margin-top:.3rem">'+esc(c.parts||"Selon diagnostic")+'</p>'+
+    (c.hpRange?'<p class="mut" style="margin-top:.3rem">Plage de puissance documentée : '+c.hpRange[0]+'–'+c.hpRange[1]+' ch'+(c.prod?' · production '+c.prod[0]+'–'+c.prod[1]:'')+'</p>':'')+
     '<p class="mut" style="margin-top:.4rem">Source : '+esc(c.src)+' · Confirmer l\'éligibilité au VIN avant intervention.</p></div>'+
     '<div class="row" style="margin-top:.6rem">'+
     (admin()?'<button class="btn '+(done?"ghost":"ok")+'" data-a="done" data-id="'+esc(c.id)+'">'+(done?"↩ Rouvrir":"✓ Marquer traitée")+'</button>':'')+
@@ -487,7 +552,8 @@ var App={
     '<button class="btn sm ghost" data-a="plan-txt">⬇️ .txt</button></div>'+
     '<div class="row" style="margin-top:.5rem"><span class="tag c">'+esc(e.brandName)+' '+esc(e.modelName)+'</span>'+
     '<span class="tag">'+esc(e.label)+' · '+e.hp+' ch / '+e.kw+' kW</span><span class="tag a">'+esc(e.code)+'</span>'+
-    '<span class="tag g">'+esc(e.fuel)+'</span><span class="tag v">'+esc(e.dist)+'</span><span class="tag">'+esc(e.tech)+'</span></div>'+
+    '<span class="tag g">'+esc(e.fuel)+'</span><span class="tag v">'+esc(e.dist)+'</span><span class="tag">'+esc(e.tech)+'</span>'+
+    (this.sel.year?'<span class="tag l">Millésime '+this.sel.year+'</span>':'')+'</div>'+
     '<div class="grid g3" style="margin-top:.8rem">'+
     '<div><label>Usage annuel (km)</label><input id="u-km" type="number" min="1000" max="100000" step="1000" value="'+this.use.km+'"></div>'+
     '<div><label>Sollicitation</label><select id="u-sev">'+[["normale","Normale"],["mixte","Mixte"],["severe","Sévère"]].map(function(o){return '<option value="'+o[0]+'" '+(self.use.sev===o[0]?"selected":"")+'>'+o[1]+'</option>';}).join("")+'</select></div>'+
@@ -515,10 +581,10 @@ var App={
     var cards=this.currentCards();
     return '<div class="card hero"><div class="row"><h1>⚠ Pannes, campagnes & TSB</h1><div class="sp"></div>'+
     '<span class="pill">'+nf(cards.length)+' / '+nf(Engine.stats().total)+' fiches</span></div>'+
-    '<p class="mut">Recherche plein texte sans accents sur toute la base. Affinez par nature, sévérité et domaine.</p>'+
-    '<div class="row" style="margin-top:.6rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="courroie humide, adblue, chaine, freinage, P0016, spring…" style="flex:1;min-width:240px" autocomplete="off">'+
+    '<p class="mut">Recherche plein texte sans accents : symptôme, organe, code DTC (P0016), millésime (2021), puissance (130ch), code moteur. La corrélation du banc reste appliquée.</p>'+
+    '<div class="row" style="margin-top:.6rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="courroie humide, adblue, P0016, 2021, 130ch, H5Ht…" style="flex:1;min-width:240px" autocomplete="off">'+
     this.kindSelect()+this.sortSelect()+'</div>'+this.filtersBlock()+'</div>'+
-    this.viewsBlock()+
+    this.corrPanel(cards)+this.viewsBlock()+
     '<div id="list">'+this.cardList(cards)+'</div>'+this.seaDock();
   },
 
@@ -527,7 +593,7 @@ var App={
     var list=DATA.ENGINES.filter(function(e){
       if(reg&&e.region!==reg)return false;
       if(!q)return true;
-      return DATA.norm(e.brandName+" "+e.modelName+" "+e.label+" "+e.code+" "+e.fuel+" "+e.seg).indexOf(q)>=0;
+      return DATA.norm(e.brandName+" "+e.modelName+" "+e.label+" "+e.code+" "+e.fuel+" "+e.seg+" "+e.hp+"ch "+e.y0+" "+e.y1).indexOf(q)>=0;
     });
     var page=list.slice(this.page*CONFIG.PAGE,(this.page+1)*CONFIG.PAGE),pages=Math.max(1,Math.ceil(list.length/CONFIG.PAGE));
     var regs=Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];
@@ -535,7 +601,7 @@ var App={
       return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+' · '+n+'</span>';}).join("");
     return '<div class="card hero"><div class="row"><h1>🚗 Catalogue motorisations</h1><div class="sp"></div>'+
     '<span class="pill">'+nf(list.length)+' / '+nf(DATA.ENGINES.length)+' motorisations</span></div>'+
-    '<div class="row" style="margin-top:.6rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="Marque, modèle, code moteur, énergie… (sans accent)" style="flex:1;min-width:240px" autocomplete="off">'+
+    '<div class="row" style="margin-top:.6rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="Marque, modèle, code moteur, énergie, puissance, année…" style="flex:1;min-width:240px" autocomplete="off">'+
     '<select id="f-region" style="max-width:200px"><option value="">Toutes régions</option>'+
     Object.keys(DATA.REGIONS).map(function(k){return '<option value="'+k+'" '+(reg===k?"selected":"")+'>'+DATA.REGIONS[k].flag+' '+DATA.REGIONS[k].n+'</option>';}).join("")+'</select></div>'+
     '<div class="row" style="margin-top:.5rem">'+regs+'</div></div>'+
@@ -570,7 +636,7 @@ var App={
     if(!admin())return '<div class="card empty"><div class="ico">🔒</div><p>Import réservé à l\'administrateur.</p></div>';
     var hist=Store.read(CONFIG.K.hist,[])||[];
     return '<div class="card hero"><h1>📥 Import massif multi-format</h1>'+
-    '<p class="mut">Marques, modèles, motorisations, puissances, pannes, campagnes, TSB, DTC — JSON, CSV, TSV, XML ou constantes JS. Fusion sans doublons par identifiant.</p>'+
+    '<p class="mut">Marques, modèles, motorisations, puissances, pannes, campagnes, TSB, DTC — JSON, CSV, TSV, XML ou constantes JS. Fusion sans doublons, puis résolution automatique des fiches importées contre le catalogue (marque, modèle, motorisation, plage de puissance, fenêtre de production).</p>'+
     '<div class="drop" id="drop" tabindex="0" role="button" aria-label="Déposer ou choisir un fichier">'+
     '<input type="file" id="file" accept=".json,.csv,.tsv,.txt,.xml,.js,application/json,text/csv,text/xml" hidden>'+
     '<div class="ico">📁</div><div><b>Déposez un fichier ici</b> — ou cliquez pour parcourir</div>'+
@@ -584,7 +650,7 @@ var App={
     '<td><span class="tag c">'+esc(h.format)+'</span></td><td><b>+'+h.added+'</b></td><td>'+h.merged+'</td></tr>';}).join("")+'</tbody></table></div>'
     :'<p class="mut">Aucun import effectué.</p>')+'</div>'+
     '<div class="card"><h2>📋 Formats acceptés</h2>'+
-    '<details><summary>Base complète (objet multi-clés)</summary><pre class="fmt">{\n  "brands":  [{ "name":"Renault", "region":"fr" }],\n  "models":  [{ "brand":"Renault", "model":"Clio V", "y0":2019 }],\n  "engines": [{ "brand":"Renault", "model":"Clio V", "engine":"1.0 TCe", "energy":"Essence", "power":90 }],\n  "faults":  [{ "code":"P0300", "title":"Ratés d\'allumage", "severity":3,\n                "symptoms":["Ratés","Voyant moteur"], "proto":["Contrôle bougies","Compression"],\n                "brands":["Renault"], "organs":["allu"] }],\n  "recalls": [{ "id":"R-2026-01", "brands":["Dacia"], "models":["Spring"],\n                "title":"Freinage", "risk":"Distance allongée", "fix":"MAJ logiciel" }],\n  "tsb":     [{ "id":"T-2026-01", "brands":["Peugeot"], "engines":["1.5 bluehdi"],\n                "title":"Chaîne 7 mm", "fix":"Chaîne 8 mm", "dtc":["P0016"] }]\n}</pre></details>'+
+    '<details><summary>Base complète (objet multi-clés)</summary><pre class="fmt">{\n  "brands":  [{ "name":"Renault", "region":"fr" }],\n  "models":  [{ "brand":"Renault", "model":"Clio V", "y0":2019 }],\n  "engines": [{ "brand":"Renault", "model":"Clio V", "engine":"1.0 TCe", "energy":"Essence", "power":90 }],\n  "faults":  [{ "code":"P0300", "title":"Ratés d\'allumage", "severity":3,\n                "symptoms":["Ratés","Voyant moteur"], "proto":["Contrôle bougies","Compression"],\n                "brands":["Renault"], "organs":["allu"], "engine":"1.0 TCe", "power":90 }],\n  "recalls": [{ "id":"R-2026-01", "brands":["Dacia"], "models":["Spring"],\n                "title":"Freinage", "risk":"Distance allongée", "fix":"MAJ logiciel" }],\n  "tsb":     [{ "id":"T-2026-01", "brands":["Peugeot"], "engines":["1.5 bluehdi"],\n                "title":"Chaîne 7 mm", "fix":"Chaîne 8 mm", "dtc":["P0016"] }]\n}</pre></details>'+
     '<details><summary>Tableau simple (type auto-détecté)</summary><pre class="fmt">[\n  { "brand":"Peugeot", "model":"208 II", "engine":"1.2 PureTech", "energy":"Essence", "power":100 },\n  { "brand":"Peugeot", "model":"208 II", "engine":"e-208", "energy":"Électrique", "power":136 }\n]</pre></details>'+
     '<details><summary>CSV avec en-têtes</summary><pre class="fmt">brand,model,engine,energy,power\nRenault,Clio V,1.0 TCe,Essence,90\nRenault,Clio V,1.5 Blue dCi,Diesel,115\nDacia,Spring,Électrique,Électrique,65</pre></details>'+
     '<p class="mut" style="margin-top:.6rem">Alias acceptés : marque/brand, modele/model, motorisation/engine, puissance/power, energie/fuel, dtc/code, titre/title, risque/risk, solution/fix, protocole/proto…</p></div>'+
@@ -605,7 +671,7 @@ var App={
     var st=Engine.stats(),meta=Store.read(CONFIG.K.meta,{batches:0,next:0}),ss=Store.status();
     if(this.adminTab==="lots"){
       el.innerHTML='<div class="card"><h2>⚡ Génération par lots de 20 000 fiches</h2>'+
-      '<p class="mut">Chaque lot étend la base corrélée : motorisation réelle × organe × mode de défaillance, avec DTC liés, symptômes, protocole de remise en état, pièces, temps et coût.</p>'+
+      '<p class="mut">Chaque lot étend la base corrélée : motorisation réelle × organe × mode de défaillance, avec plage de puissance exacte, fenêtre de production, DTC liés, protocole de remise en état, pièces, temps et coût.</p>'+
       '<div class="grid g3" style="margin-top:.7rem">'+
       '<div class="card stat" style="margin:0"><b>'+nf(st.total)+'</b><span>Fiches en base</span></div>'+
       '<div class="card stat" style="margin:0"><b>'+meta.batches+'</b><span>Lots générés</span></div>'+
@@ -618,12 +684,12 @@ var App={
       '<select id="batch-n" style="max-width:180px"><option value="20000">20 000 fiches</option><option value="40000">40 000 fiches</option><option value="60000">60 000 fiches</option><option value="5000">5 000 (test)</option></select>'+
       '<button class="btn warn" data-a="batch-go" '+(this.busy?"disabled":"")+'>⚡ Lancer le lot</button></div>'+
       '<div id="batch-prog" style="margin-top:.7rem"></div>'+
-      '<p class="mut" style="margin-top:.5rem">Persistance : '+(IDB.available()?"IndexedDB active":"IndexedDB indisponible — les fiches restent en mémoire pour la session")+' · stockage local '+(ss.persistent?"actif":"saturé/indisponible")+'.</p></div>'+
+      '<p class="mut" style="margin-top:.5rem">Persistance : '+(IDB.available()?"IndexedDB active":"IndexedDB indisponible — fiches en mémoire pour la session")+' · stockage local '+(ss.persistent?"actif":"saturé/indisponible")+'.</p></div>'+
       '<div class="card"><h2>🧬 Répartition du noyau</h2><div class="scroll" style="margin-top:.5rem"><table><thead><tr><th>Origine</th><th>Fiches</th><th>Description</th></tr></thead><tbody>'+
-      '<tr><td><span class="tag c">Documenté</span></td><td>'+nf(st.seed)+'</td><td>Campagnes, rappels et TSB réels sourcés (Rappel Conso, Safety Gate, NHTSA, KBA, constructeur)</td></tr>'+
+      '<tr><td><span class="tag c">Documenté</span></td><td>'+nf(st.seed)+'</td><td>Campagnes, rappels et TSB réels, résolus contre le catalogue en motorisations exactes et plages de puissance</td></tr>'+
       '<tr><td><span class="tag v">Transversal</span></td><td>'+nf(st.rule)+'</td><td>Protocoles atelier par organe × énergie, activés seulement si la technologie correspond</td></tr>'+
       '<tr><td><span class="tag a">Généré</span></td><td>'+nf(st.gen)+'</td><td>Corrélation motorisation réelle × mode de défaillance, par lots de 20 000</td></tr>'+
-      '<tr><td><span class="tag g">Importé</span></td><td>'+nf(st.custom)+'</td><td>Fiches issues de vos imports multi-format</td></tr>'+
+      '<tr><td><span class="tag g">Importé</span></td><td>'+nf(st.custom)+'</td><td>Fiches issues de vos imports multi-format, résolues au catalogue</td></tr>'+
       '</tbody></table></div></div>';
       return;
     }
@@ -699,7 +765,7 @@ var App={
       var b=$("#bp");if(b)b.style.width="100%";
       toast("✅ Lot terminé · "+nf(r.total)+" fiches en base","ok");
       var fl=$("#batch-floating");if(fl)setTimeout(function(){fl.remove();},2500);
-      if(self.view==="admin")self.renderAdminBody();else self.refreshList();
+      if(self.view==="admin")self.renderAdminBody();else self.repaint();
     }).catch(function(e){
       self.busy=false;self.invalidate();
       var t=$("#bt");if(t)t.textContent="❌ "+e.message;
@@ -746,18 +812,18 @@ var App={
       self.filt.q=q.value;self.page=0;self.invalidate();
       clearTimeout(self._qTimer);
       self._qTimer=setTimeout(function(){
-        if(self.view==="catalog")self.repaint();else self.refreshList();
-      },130);
+        if(self.view==="catalog")self.repaint();else self.repaint();
+      },140);
     };
-    var fk=$("#f-kind");if(fk)fk.onchange=function(){self.filt.kind=fk.value;self.page=0;self.invalidate();self.refreshList();};
+    var fk=$("#f-kind");if(fk)fk.onchange=function(){self.filt.kind=fk.value;self.page=0;self.invalidate();self.repaint();};
     var fs=$("#f-sort");if(fs)fs.onchange=function(){self.filt.sort=fs.value;self.page=0;self.invalidate();self.refreshList();};
-    var fd=$("#f-done");if(fd)fd.onchange=function(){self.filt.done=fd.checked;self.page=0;self.invalidate();self.refreshList();};
+    var fd=$("#f-done");if(fd)fd.onchange=function(){self.filt.done=fd.checked;self.page=0;self.invalidate();self.repaint();};
     var fr=$("#f-region");if(fr)fr.onchange=function(){self.filt.region=fr.value;self.page=0;self.repaint();};
     var sev=$("#sev");
     if(sev)sev.querySelectorAll("button").forEach(function(b){
       b.onclick=function(){var s=b.getAttribute("data-s"),i=self.filt.sev.indexOf(s);
         if(i>=0)self.filt.sev.splice(i,1);else self.filt.sev.push(s);
-        b.setAttribute("aria-pressed",String(i<0));self.page=0;self.invalidate();self.refreshList();};
+        b.setAttribute("aria-pressed",String(i<0));self.page=0;self.invalidate();self.repaint();};
     });
     ["brand","model","year","fam","hp"].forEach(function(k){
       var el=$("#s-"+k);if(!el)return;
@@ -807,7 +873,7 @@ var App={
       self.repaint();
       var o=$("#imp-out");
       if(o)o.innerHTML='<div class="mut" style="color:var(--teal)">✅ '+esc(r.format)+' · +'+r.added+' fiche(s) · '+r.merged+' fusion(s) · '+
-        r.engines+' motorisation(s) détectée(s)</div>';
+        r.engines+' motorisation(s) détectée(s) · fiches résolues au catalogue</div>';
     }).catch(function(e){
       if(out)out.innerHTML='<div class="mut" style="color:var(--red)">❌ '+esc(e.message)+'</div>';
       toast("Import échoué : "+e.message,"bad");
@@ -829,11 +895,11 @@ var App={
   },
   saveView:function(){
     var e=this.engines()[0];
-    var def=e?(e.brandName+" "+e.modelName+" · "+e.label+" "+e.hp+" ch"):"Toutes fiches";
+    var def=e?(e.brandName+" "+e.modelName+(this.sel.year?" "+this.sel.year:"")+" · "+e.label+" "+e.hp+" ch"):"Toutes fiches";
     var name=prompt("Nom de la vue :",def);
     if(!name)return;
     this.views.unshift({name:name.slice(0,60),sel:Object.assign({},this.sel),
-      filt:{q:this.filt.q,sev:this.filt.sev.slice(),kind:this.filt.kind,organs:this.filt.organs.slice(),sort:this.filt.sort,done:this.filt.done,region:this.filt.region},
+      filt:{q:this.filt.q,sev:this.filt.sev.slice(),kind:this.filt.kind,organs:this.filt.organs.slice(),sort:this.filt.sort,done:this.filt.done,region:this.filt.region,tier:this.filt.tier},
       use:Object.assign({},this.use),at:Date.now()});
     this.views=this.views.slice(0,24);
     Store.write("tk26.views",this.views);
@@ -843,7 +909,7 @@ var App={
   loadView:function(i){
     var v=this.views[i];if(!v)return;
     this.sel=Object.assign({brand:"",model:"",year:"",fam:"",hp:""},v.sel);
-    this.filt=Object.assign({q:"",sev:[],kind:"",organs:[],sort:"sev",done:false,region:""},v.filt);
+    this.filt=Object.assign({q:"",sev:[],kind:"",organs:[],sort:"pert",done:false,region:"",tier:""},v.filt);
     this.filt.sev=(v.filt.sev||[]).slice();this.filt.organs=(v.filt.organs||[]).slice();
     this.use=Object.assign({km:15000,sev:"normale",clim:"tempere"},v.use);
     this.plan=null;this.page=0;this.selIds=[];this.invalidate();
@@ -872,7 +938,7 @@ var App={
     });
     this.selIds=[];
     toast("✓ "+ids.length+" fiche(s) marquée(s) traitée(s) — annulable","ok");
-    this.refreshList();
+    this.repaint();
   },
   resetDB:function(){
     var self=this;
@@ -881,12 +947,8 @@ var App={
     Engine.reset().then(function(st){
       self.invalidate();
       self.pushUndo("réinitialisation base",function(){
-        return IDB.bulk("cards",snapshot,1000).catch(function(){
-          Engine.ingest(snapshot,"import");
-        }).then(function(){
-          Store.write(CONFIG.K.meta,meta);
-          return Engine.load();
-        });
+        return IDB.bulk("cards",snapshot,1000).catch(function(){Engine.ingest(snapshot,"import");})
+          .then(function(){Store.write(CONFIG.K.meta,meta);return Engine.load();});
       });
       toast("Base réinitialisée · "+nf(st.total)+" fiches — annulable","warn");
       self.repaint();
@@ -894,12 +956,12 @@ var App={
   }
 };
 
-/* ── délégation globale des clics ── */
 document.addEventListener("click",function(e){
   var el=e.target.closest("[data-a]");if(!el)return;
   var a=el.getAttribute("data-a"),S=App;
 
   if(a==="recover"){S.invalidate();S.route();return;}
+  if(a==="tier"){S.filt.tier=el.getAttribute("data-t")||"";S.page=0;S.invalidate();S.repaint();return;}
   if(a==="sel"){
     var id=el.getAttribute("data-id"),i=S.selIds.indexOf(id);
     if(i>=0)S.selIds.splice(i,1);else S.selIds.push(id);
@@ -923,7 +985,8 @@ document.addEventListener("click",function(e){
     var cs2=S.selectedCards();
     if(!cs2.length){toast("Aucune fiche sélectionnée","warn");return;}
     saveBlob("techkevin2026-selection.pdf",IO.pdf("Sélection — "+cs2.length+" fiche(s)",cs2.map(function(c){
-      return {h:c.title,lines:[CONFIG.KIND[c.kind]+" · "+CONFIG.SEV[c.sev].n+" · "+c.y0+"–"+c.y1,c.sym,
+      return {h:c.title,lines:[CONFIG.KIND[c.kind]+" · "+CONFIG.SEV[c.sev].n+" · "+c.y0+"–"+c.y1,
+        c._m?("Corrélation : "+c._m.label+" — "+c._m.reasons.join(" · ")):"",c.sym,
         "DTC : "+(c.dtc||[]).join(", "),"Protocole : "+(c.proto||[]).join(" → ")]};
     })));
     toast("📄 PDF de la sélection généré","ok");return;
@@ -955,15 +1018,17 @@ document.addEventListener("click",function(e){
     if(a==="prev")S.page=Math.max(0,S.page-1);else S.page++;
     if(S.view==="catalog"||S.view==="dtc")S.repaint();else S.refreshList();
     window.scrollTo({top:0,behavior:"smooth"});return;}
-  if(a==="reset-sel"){S.sel={brand:"",model:"",year:"",fam:"",hp:""};S.plan=null;S.page=0;S.selIds=[];S.invalidate();S.repaint();toast("Sélection réinitialisée");return;}
+  if(a==="reset-sel"){S.sel={brand:"",model:"",year:"",fam:"",hp:""};S.plan=null;S.page=0;S.selIds=[];S.filt.tier="";S.invalidate();S.repaint();toast("Sélection réinitialisée");return;}
   if(a==="rand"){
     var en=DATA.ENGINES[Math.floor(Math.random()*DATA.ENGINES.length)];
-    S.sel={brand:en.brand,model:en.model,year:"",fam:en.famKey,hp:String(en.hp)};S.plan=null;S.page=0;S.invalidate();S.repaint();
-    toast("🎲 "+en.brandName+" "+en.modelName+" · "+en.label+" "+en.hp+" ch");return;}
+    var ys=[];for(var y=Math.max(en.y0,CONFIG.Y0);y<=Math.min(en.y1,CONFIG.Y1);y++)ys.push(y);
+    S.sel={brand:en.brand,model:en.model,year:String(ys[Math.floor(Math.random()*ys.length)]||en.y0),fam:Engine.familyId(en),hp:String(en.hp)};
+    S.plan=null;S.page=0;S.invalidate();S.repaint();
+    toast("🎲 "+en.brandName+" "+en.modelName+" "+S.sel.year+" · "+en.label+" "+en.hp+" ch");return;}
   if(a==="load-eng"){
     var eg=DATA.ENGINES.find(function(x){return x.key===el.getAttribute("data-key");});
-    if(eg){S.sel={brand:eg.brand,model:eg.model,year:"",fam:eg.famKey,hp:String(eg.hp)};S.plan=null;S.invalidate();nav("#/bench");
-      toast("Véhicule chargé dans le banc","ok");}
+    if(eg){S.sel={brand:eg.brand,model:eg.model,year:String(Math.max(eg.y0,CONFIG.Y0)),fam:Engine.familyId(eg),hp:String(eg.hp)};
+      S.plan=null;S.invalidate();nav("#/bench");toast("Véhicule chargé dans le banc","ok");}
     return;}
   if(a==="to-care"){S.plan=null;nav("#/care");return;}
   if(a==="jump"){
@@ -983,7 +1048,8 @@ document.addEventListener("click",function(e){
     var cs3=S.pageCards();
     if(!cs3.length){toast("Aucune fiche à exporter","warn");return;}
     saveBlob("techkevin2026-fiches.pdf",IO.pdf("Fiches corrélées — "+cs3.length+" résultat(s)",cs3.map(function(c){
-      return {h:c.title,lines:[CONFIG.KIND[c.kind]+" · "+CONFIG.SEV[c.sev].n+" · "+c.y0+"–"+c.y1,c.sym,"DTC : "+(c.dtc||[]).join(", ")]};
+      return {h:c.title,lines:[CONFIG.KIND[c.kind]+" · "+CONFIG.SEV[c.sev].n+" · "+c.y0+"–"+c.y1,
+        c._m?("Corrélation : "+c._m.label+" — "+c._m.reasons.join(" · ")):"",c.sym,"DTC : "+(c.dtc||[]).join(", ")]};
     })));
     toast("📄 PDF de la page généré","ok");return;}
   if(a==="batch"||a==="batch-go"){
