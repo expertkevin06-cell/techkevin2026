@@ -1,8 +1,10 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
    PROPRIÉTÉ TECHNOLOGIQUE · AUTO-VÉRIFICATION D'ATTRIBUTION · MÉGA-BASE
-   Une panne n'est attribuable qu'aux marques qui détiennent réellement
-   l'organe, la famille moteur, la boîte ou la plateforme cités.
+   L'attribution se juge sur l'IDENTITÉ de la panne (titre, symptômes,
+   pièces), jamais sur le protocole de réparation qui cite légitimement
+   d'autres technologies comme contrôles croisés.
+   Une intersection vide de détenteurs = contradiction, pas une liberté.
    ══════════════════════════════════════════════════════════════════════ */
 var Tech = (function () {
   var norm = DATA.norm;
@@ -32,15 +34,15 @@ var Tech = (function () {
     { k: "edc", n: "EDC / DC4", b: ["renault", "dacia", "alpine", "nissan"], o: "bva", re: /\bedc\b|\bdc4\b/ },
     { k: "ecvt", n: "e-CVT planétaire", b: ["toyota", "lexus"], o: "bva", re: /e[ -]?cvt/ },
     { k: "zf8", n: "ZF 8HP", b: ["bmw", "jaguar", "land-rover", "alfa-romeo", "jeep"], o: "bva", re: /zf ?8hp|8hp ?(45|50|70)/ },
-    { k: "eb2", n: "EB2 PureTech courroie humide", b: ["peugeot", "citroen", "ds", "opel", "fiat", "alfa-romeo", "jeep"], o: "dist", f: ["Essence", "Hybride"], re: /courroie humide|wet ?belt|\beb2/ },
-    { k: "dv5", n: "DV5 BlueHDi chaîne 7 mm", b: ["peugeot", "citroen", "ds", "opel"], o: "dist", f: ["Diesel"], re: /\bdv5|bluehdi/ },
+    { k: "eb2", n: "EB2 / PureTech", b: ["peugeot", "citroen", "ds", "opel", "fiat", "alfa-romeo", "jeep"], o: "dist", f: ["Essence", "Hybride"], re: /\beb2|puretech/ },
+    { k: "dv5", n: "DV5 BlueHDi", b: ["peugeot", "citroen", "ds", "opel"], o: "dist", f: ["Diesel"], re: /\bdv5|bluehdi/ },
     { k: "dw10", n: "DW10 BlueHDi 2.0", b: ["peugeot", "citroen", "ds", "opel"], o: "meca", f: ["Diesel"], re: /\bdw10/ },
     { k: "ep6", n: "EP6 Prince / THP", b: ["peugeot", "citroen", "ds", "mini", "bmw"], o: "dist", f: ["Essence"], re: /\bep6|\bprince\b|\bthp\b/ },
     { k: "h5ft", n: "H5Ft 1.2 TCe", b: ["renault", "dacia", "nissan"], o: "meca", f: ["Essence"], re: /h5ft/ },
-    { k: "h5ht", n: "H5Ht / M282 1.3 TCe", b: ["renault", "dacia", "alpine", "nissan", "mercedes"], o: "dist", f: ["Essence", "Hybride"], re: /h5ht|\bm282\b/ },
+    { k: "h5ht", n: "H5Ht / M282", b: ["renault", "dacia", "alpine", "nissan", "mercedes"], o: "dist", f: ["Essence", "Hybride"], re: /h5ht|\bm282\b/ },
     { k: "k9k", n: "K9K 1.5 dCi", b: ["renault", "dacia", "nissan", "mercedes", "suzuki"], o: "inj", f: ["Diesel"], re: /\bk9k\b/ },
     { k: "m9r", n: "M9R 2.0 dCi", b: ["renault", "opel", "nissan", "fiat"], o: "meca", f: ["Diesel"], re: /\bm9r\b/ },
-    { k: "hr12", n: "HR12 / HR13 E-Tech", b: ["renault", "dacia", "alpine", "nissan"], o: "meca", re: /\bhr1[23]\b/ },
+    { k: "hr12", n: "HR12 / HR13", b: ["renault", "dacia", "alpine", "nissan"], o: "meca", re: /\bhr1[23]\b/ },
     { k: "b47", n: "BMW B47", b: ["bmw", "mini"], o: "dist", f: ["Diesel"], re: /\bb47\b/ },
     { k: "b38", n: "BMW B38 / B48 / B58", b: ["bmw", "mini"], o: "meca", re: /\bb(38|48|58)\b/ },
     { k: "n47", n: "BMW N47", b: ["bmw", "mini"], o: "dist", f: ["Diesel"], re: /\bn47\b/ },
@@ -52,7 +54,7 @@ var Tech = (function () {
     { k: "ecoblue", n: "Ford EcoBlue Panther", b: ["ford"], o: "dist", f: ["Diesel"], re: /ecoblue|\bpanther\b/ },
     { k: "skyactiv", n: "Mazda Skyactiv", b: ["mazda"], o: "meca", re: /skyactiv/ },
     { k: "boxer", n: "Subaru Boxer / e-Boxer", b: ["subaru", "toyota"], o: "meca", re: /e[ -]?boxer|\bfb2[05]\b|\bfa24\b/ },
-    { k: "vtec", n: "Honda VTEC / e:HEV", b: ["honda"], o: "meca", re: /vtec|e:hev|i[ -]?mmd|\bl15|\bk20c|\blfb\b|\bleb\b/ },
+    { k: "vtec", n: "Honda VTEC / i-MMD", b: ["honda"], o: "meca", re: /vtec|i[ -]?mmd|\bl15|\bk20c|\blfb\b|\bleb\b/ },
     { k: "etnga", n: "e-TNGA", b: ["toyota", "lexus", "subaru"], o: "train", f: ["Électrique"], re: /e[ -]?tnga/ },
     { k: "egmp", n: "E-GMP / ICCU", b: ["hyundai", "kia", "genesis"], o: "charge", f: ["Électrique"], re: /e[ -]?gmp|\biccu\b/ },
     { k: "theta", n: "Theta II / G4FJ", b: ["hyundai", "kia"], o: "meca", f: ["Essence", "Hybride"], re: /\btheta\b|g4(fj|kh|kj)/ },
@@ -67,13 +69,13 @@ var Tech = (function () {
     { k: "tesla", n: "Tesla Autopilot / MCU", b: ["tesla"], o: "adas", f: ["Électrique"], re: /autopilot|\bfsd\b|\bmcu|plaid/ },
     { k: "blade", n: "BYD Blade / CTB / DM-i", b: ["byd"], o: "bhv", re: /\bblade\b|\bctb\b|dm[ -]?i/ },
     { k: "mg", n: "MG MSP / iSMART", b: ["mg"], o: "ota", re: /\bmsp\b|ismart/ },
-    { k: "cameleon", n: "Renault Caméléon", b: ["renault"], o: "charge", f: ["Électrique"], re: /cameleon|camel[ée]on/ },
+    { k: "cameleon", n: "Renault Caméléon", b: ["renault"], o: "charge", f: ["Électrique"], re: /cameleon/ },
     { k: "volvo", n: "Volvo SPA2 / CMA", b: ["volvo", "polestar", "lynk-co", "zeekr"], o: "bhv", re: /\bspa2\b|\bcma\b/ },
     { k: "leap", n: "Leapmotor LEAP 3", b: ["leapmotor"], o: "bhv", re: /leap ?3/ },
     { k: "nio", n: "NIO NT2", b: ["nio"], o: "bhv", re: /\bnt2\b/ },
     { k: "chery", n: "Chery E0X / SQRF4J16", b: ["omoda", "jaecoo"], o: "meca", re: /\be0x\b|sqrf4j16/ },
     { k: "xiaomi", n: "Xiaomi V6 / V8s", b: ["xiaomi"], o: "bhv", f: ["Électrique"], re: /\bv8s\b|\bv6s\b/ },
-    { k: "seres", n: "Seres DE-i EREV", b: ["seres"], o: "bhv", re: /de[ -]?i\b/ }
+    { k: "seres", n: "Seres DE-i EREV", b: ["seres"], o: "bhv", re: /\bde[ -]?i\b/ }
   ];
   REF.forEach(function (t) { t.b = keepIds(t.b); });
   var BYKEY = {};
@@ -86,7 +88,8 @@ var Tech = (function () {
     mhev: 1, hev: 1, bev: 1, erev: 1, base: 1, plus: 1, grand: 1, grande: 1, new: 1,
     city: 1, cross: 1, sport: 1, touring: 1, limited: 1, premium: 1, urban: 1, active: 1,
     allure: 1, style: 1, line: 1, pack: 1, edition: 1, first: 1, launch: 1, single: 1,
-    twin: 1, quad: 1, blue: 1, power: 1, tech: 1
+    twin: 1, quad: 1, blue: 1, power: 1, tech: 1, type: 1, courroie: 1, humide: 1,
+    chaine: 1, tendeur: 1, allongement: 1, distribution: 1, kit: 1, galets: 1
   };
 
   var CODE_OWN = {};
@@ -110,8 +113,9 @@ var Tech = (function () {
   });
 
   function keysOf(m) { return Object.keys(m || {}); }
+  /* null = aucune contrainte · [] = contradiction entre détenteurs */
   function inter(sets) {
-    var live = sets.filter(function (s) { return s && s.length; });
+    var live = sets.filter(function (s) { return Array.isArray(s); });
     if (!live.length) return null;
     var out = live[0].slice();
     for (var i = 1; i < live.length; i++) {
@@ -160,7 +164,7 @@ var Tech = (function () {
       codes: codeOwners.length,
       labels: labelOwners.length
     };
-    if (MEMO_N > 5000) { MEMO = {}; MEMO_N = 0; }
+    if (MEMO_N > 6000) { MEMO = {}; MEMO_N = 0; }
     MEMO[key] = res;
     MEMO_N++;
     return res;
@@ -172,22 +176,28 @@ var Tech = (function () {
     var head = i > 0 ? t.slice(0, i) : t;
     return norm(head) + "|" + norm(c.sym || "");
   }
-  function fullText(c) {
-    return [c.title, c.sym, (c.proto || []).join(" "), c.parts].join(" ");
+  function identity(c) {
+    return [c.title, c.sym, c.parts].join(" ");
   }
   function analyze(c) {
-    return info(c.origin === "gen" ? canon(c) : fullText(c));
+    return info(c.origin === "gen" ? canon(c) : identity(c));
   }
   function allows(c, e) {
     if (c.blocked) return false;
-    if (c.owners && c.owners.length && c.owners.indexOf(e.brand) < 0) return false;
-    if (c.ownerFuels && c.ownerFuels.length && c.ownerFuels.indexOf(e.fuel) < 0) return false;
+    if (Array.isArray(c.owners)) {
+      if (!c.owners.length) return false;
+      if (c.owners.indexOf(e.brand) < 0) return false;
+    }
+    if (Array.isArray(c.ownerFuels) && c.ownerFuels.length && c.ownerFuels.indexOf(e.fuel) < 0) return false;
     return true;
   }
   function modeAllowed(text, e) {
     var i = info(text);
-    if (i.owners && i.owners.indexOf(e.brand) < 0) return false;
-    if (i.fuels && i.fuels.indexOf(e.fuel) < 0) return false;
+    if (Array.isArray(i.owners)) {
+      if (!i.owners.length) return false;
+      if (i.owners.indexOf(e.brand) < 0) return false;
+    }
+    if (Array.isArray(i.fuels) && i.fuels.length && i.fuels.indexOf(e.fuel) < 0) return false;
     return true;
   }
 
@@ -204,7 +214,8 @@ var Tech = (function () {
     };
     c.tech = i.keys;
     c.techNotes = i.notes;
-    if (i.owners) {
+
+    if (Array.isArray(i.owners)) {
       c.owners = i.owners;
       var declared = c.brands || [];
       var next = declared.length
@@ -212,8 +223,10 @@ var Tech = (function () {
         : i.owners.slice();
       if (!next.length) {
         if (!c.blocked) { c.blocked = true; changed = true; }
-        why.push("Aucune marque commune avec les détenteurs réels (" + i.owners.map(nameOf).join(", ") + ")");
-        c.blockReason = why.join(" · ");
+        var ownersLabel = i.owners.length ? i.owners.map(nameOf).join(", ") : "aucun détenteur commun";
+        var reason = "Contradiction d'attribution · détenteurs réels : " + ownersLabel;
+        if (c.blockReason !== reason) { c.blockReason = reason; changed = true; }
+        why.push(reason);
       } else {
         var diff = next.length !== declared.length;
         if (!diff) {
@@ -229,10 +242,14 @@ var Tech = (function () {
             why.push("Restriction aux détenteurs : " + next.map(nameOf).join(", "));
           }
         }
-        if (c.blocked) { c.blocked = false; c.blockReason = ""; changed = true; }
+        if (c.blocked) { c.blocked = false; c.blockReason = ""; changed = true; why.push("Blocage levé : attribution cohérente"); }
       }
+    } else {
+      if (c.blocked) { c.blocked = false; c.blockReason = ""; changed = true; why.push("Blocage obsolète levé"); }
+      if (!c.owners) c.owners = null;
     }
-    if (i.fuels) {
+
+    if (Array.isArray(i.fuels) && i.fuels.length) {
       c.ownerFuels = i.fuels;
       if (c.fuels && c.fuels.length) {
         var f = c.fuels.filter(function (x) { return i.fuels.indexOf(x) >= 0; });
@@ -245,11 +262,15 @@ var Tech = (function () {
       if (c.fuel && i.fuels.indexOf(c.fuel) < 0 && !c.blocked) {
         c.blocked = true;
         changed = true;
-        why.push("Énergie " + c.fuel + " incompatible avec la technologie");
-        c.blockReason = why.join(" · ");
+        c.blockReason = "Énergie " + c.fuel + " incompatible avec la technologie";
+        why.push(c.blockReason);
       }
+    } else {
+      c.ownerFuels = null;
     }
+
     if (changed) c.fixNote = why.join(" · ");
+    else if (c.fixNote && !c.blocked) { c.fixNote = ""; changed = true; }
     return { changed: changed, why: why, before: before, info: i };
   }
 
@@ -276,11 +297,11 @@ var Tech = (function () {
         }
         continue;
       }
-      if (!i.owners) continue;
+      if (!Array.isArray(i.owners)) continue;
       var declared = c.brands || [];
       var foreign = declared.filter(function (b) { return i.owners.indexOf(b) < 0; });
-      var unrestricted = !declared.length;
-      if (foreign.length || unrestricted) {
+      var unrestricted = !declared.length && i.owners.length > 0;
+      if (foreign.length || unrestricted || !i.owners.length) {
         res.violationCount++;
         for (var z = 0; z < foreign.length; z++) {
           res.byBrand[foreign[z]] = (res.byBrand[foreign[z]] || 0) + 1;
@@ -290,7 +311,7 @@ var Tech = (function () {
             id: c.id, title: c.title, sev: c.sev,
             tech: i.notes.join(" · ") || i.keys.join(", "),
             declared: declared.map(nameOf), owners: i.owners.map(nameOf),
-            kind: unrestricted ? "non restreinte" : "marque étrangère",
+            kind: !i.owners.length ? "contradiction" : (unrestricted ? "non restreinte" : "marque étrangère"),
             foreign: foreign.map(nameOf)
           });
         }
@@ -315,21 +336,18 @@ var Tech = (function () {
         L.push("• " + v.title + "  [" + v.kind + "]");
         L.push("   technologie : " + v.tech);
         L.push("   déclaré : " + (v.declared.join(", ") || "toutes marques"));
-        L.push("   détenteurs réels : " + v.owners.join(", "));
+        L.push("   détenteurs réels : " + (v.owners.join(", ") || "aucun détenteur commun"));
         if (v.foreign.length) L.push("   marques étrangères : " + v.foreign.join(", "));
       });
       L.push("");
     }
     if (a.blocked.length) {
       L.push("FICHES NON ATTRIBUTABLES (extrait)");
-      a.blocked.slice(0, 60).forEach(function (b) {
-        L.push("• " + b.title + " — " + b.reason);
-      });
+      a.blocked.slice(0, 60).forEach(function (b) { L.push("• " + b.title + " — " + b.reason); });
     }
     return L.join("\n");
   }
 
-  /* ═══════════ panneau permanent + réparation de la méga-base ═══════════ */
   var state = { tech: "", brand: "", sev: "", auto: true, hide: true, last: null, undo: null, busy: false };
   var attached = false;
   var ORDER = { critique: 0, eleve: 1, moyen: 2, info: 3 };
@@ -348,7 +366,6 @@ var Tech = (function () {
       return true;
     });
   }
-
   function opt(value, label, current) {
     var sel = String(current) === String(value) ? " selected" : "";
     return '<option value="' + esc(value) + '"' + sel + '>' + esc(label) + '</option>';
@@ -368,7 +385,7 @@ var Tech = (function () {
     h.push('<div class="row"><h2>🧬 Attribution des technologies</h2><div class="sp"></div>');
     h.push('<span class="pill ' + pillCls + '">' + pillTxt + '</span>');
     h.push('<span class="pill">' + nf(a.cited) + ' fiches propriétaires</span></div>');
-    h.push('<p class="mut">Chaque panne est confrontée aux détenteurs réels de la technologie, du code moteur et du libellé de motorisation. Une boîte DSG ne peut pas être attribuée à Peugeot, un PowerShift à Toyota, un ICCU E-GMP à Volkswagen.</p>');
+    h.push('<p class="mut">L\'attribution se juge sur l\'identité de la panne — titre, symptômes, pièces — et non sur le protocole de réparation, qui cite légitimement d\'autres technologies comme contrôles croisés. Une intersection vide de détenteurs est une contradiction, jamais une liberté.</p>');
 
     h.push('<div class="grid g3" style="margin-top:.7rem">');
     h.push('<div class="card stat" style="margin:0"><b>' + nf(a.total) + '</b><span>Fiches analysées</span></div>');
@@ -396,19 +413,13 @@ var Tech = (function () {
 
     h.push('<div class="grid g3" style="margin-top:.7rem">');
     h.push('<div><label>Technologie</label><select data-tk="tech"><option value="">Toutes technologies</option>');
-    REF.slice().sort(function (x, y) { return x.n.localeCompare(y.n); }).forEach(function (t) {
-      h.push(opt(t.k, t.n, state.tech));
-    });
+    REF.slice().sort(function (x, y) { return x.n.localeCompare(y.n); }).forEach(function (t) { h.push(opt(t.k, t.n, state.tech)); });
     h.push('</select></div>');
     h.push('<div><label>Marque concernée</label><select data-tk="brand"><option value="">Toutes marques</option>');
-    BRANDS.slice().sort(function (x, y) { return x.name.localeCompare(y.name); }).forEach(function (b) {
-      h.push(opt(b.id, b.name, state.brand));
-    });
+    BRANDS.slice().sort(function (x, y) { return x.name.localeCompare(y.name); }).forEach(function (b) { h.push(opt(b.id, b.name, state.brand)); });
     h.push('</select></div>');
     h.push('<div><label>Sévérité minimale</label><select data-tk="sev"><option value="">Toutes</option>');
-    Object.keys(CONFIG.SEV).forEach(function (k) {
-      h.push(opt(k, CONFIG.SEV[k].n, state.sev));
-    });
+    Object.keys(CONFIG.SEV).forEach(function (k) { h.push(opt(k, CONFIG.SEV[k].n, state.sev)); });
     h.push('</select></div>');
     h.push('</div>');
 
@@ -421,9 +432,7 @@ var Tech = (function () {
     h.push('<button class="btn sm ghost" data-tk="scan">🔍 Scanner la base</button>');
     if (isAdmin) {
       h.push('<button class="btn sm warn" data-tk="fix"' + (a.violationCount ? "" : " disabled") + '>🛠 Réattribuer en masse</button>');
-      if (canPurge) {
-        h.push('<button class="btn sm bad" data-tk="purge"' + (a.blockedCount ? "" : " disabled") + '>♻ Purger et régénérer</button>');
-      }
+      if (canPurge) h.push('<button class="btn sm bad" data-tk="purge"' + (a.blockedCount ? "" : " disabled") + '>♻ Purger et régénérer</button>');
     }
     if (state.undo) h.push('<button class="btn sm" data-tk="undo">↩ Annuler</button>');
     h.push('<button class="btn sm ghost" data-tk="report">📋 Rapport</button>');
@@ -437,7 +446,7 @@ var Tech = (function () {
         h.push('<tr><td>' + esc(v.title) + '<div class="tiny">' + esc(v.kind) + '</div></td>');
         h.push('<td class="mut">' + esc(v.tech) + '</td>');
         h.push('<td class="mut">' + esc(v.declared.join(", ") || "toutes marques") + '</td>');
-        h.push('<td style="color:var(--teal)">' + esc(v.owners.join(", ")) + '</td></tr>');
+        h.push('<td style="color:var(--teal)">' + esc(v.owners.join(", ") || "aucun détenteur commun") + '</td></tr>');
       });
       h.push('</tbody></table></div>');
     } else {
@@ -482,9 +491,8 @@ var Tech = (function () {
   function repaintApp() {
     if (window.App && App.invalidate) { App.invalidate(); App.repaint(); }
   }
-  function progHost() { return document.getElementById("tk-prog"); }
   function progInit(label) {
-    var host = progHost();
+    var host = document.getElementById("tk-prog");
     if (!host) return;
     host.innerHTML = '<div class="bar"><i id="tk-bar"></i></div><p class="mut" id="tk-txt" style="margin-top:.35rem">' + esc(label) + '</p>';
   }
@@ -506,7 +514,6 @@ var Tech = (function () {
     if (r.fixed) toastTech("🛠 " + nf(r.fixed) + " fiche(s) réattribuée(s) — annulable", "ok");
     else toastTech("Aucune réattribution nécessaire", "warn");
   }
-
   function purge() {
     if (!Session.admin() || state.busy) return;
     if (typeof Engine.purgeBlocked !== "function") { toastTech("Purge indisponible", "bad"); return; }
@@ -536,7 +543,6 @@ var Tech = (function () {
       toastTech("❌ " + e.message, "bad");
     });
   }
-
   function undo() {
     var u = state.undo;
     if (!u) return;
@@ -574,7 +580,6 @@ var Tech = (function () {
       toastTech("❌ " + e.message, "bad");
     });
   }
-
   function resetRestrictions() {
     if (!Session.admin()) return;
     var n = 0;
@@ -593,7 +598,6 @@ var Tech = (function () {
     repaintApp();
     toastTech(n ? ("↺ Restrictions levées sur " + nf(n) + " fiche(s)") : "Aucune restriction à lever", n ? "warn" : "ok");
   }
-
   function copyText(txt) {
     function legacy() {
       var ta = document.createElement("textarea");
@@ -612,7 +616,6 @@ var Tech = (function () {
     }
     return Promise.resolve(legacy());
   }
-
   function drawerBlock(c) {
     var i = analyze(c);
     var e = (window.App && App.engines) ? App.engines()[0] : null;
@@ -631,10 +634,11 @@ var Tech = (function () {
     if (i.codes) h.push('<span class="tag a">Code moteur propriétaire</span>');
     if (i.labels) h.push('<span class="tag a">Libellé motorisation propriétaire</span>');
     h.push('</div>');
-    if (i.owners) {
-      h.push('<p class="mut" style="margin-top:.4rem">Détenteurs réels : <b style="color:var(--teal)">' + esc(i.owners.map(nameOf).join(" · ")) + '</b></p>');
+    if (Array.isArray(i.owners)) {
+      var lbl = i.owners.length ? i.owners.map(nameOf).join(" · ") : "aucun détenteur commun — contradiction";
+      h.push('<p class="mut" style="margin-top:.4rem">Détenteurs réels : <b style="color:var(--teal)">' + esc(lbl) + '</b></p>');
     }
-    if (i.fuels) h.push('<p class="mut">Énergies admissibles : ' + esc(i.fuels.join(" · ")) + '</p>');
+    if (Array.isArray(i.fuels) && i.fuels.length) h.push('<p class="mut">Énergies admissibles : ' + esc(i.fuels.join(" · ")) + '</p>');
     if (e) {
       var head = ok ? "✅ Compatible avec " : "⛔ Incompatible avec ";
       h.push('<p class="mut" style="margin-top:.3rem">' + head + esc(e.brandName + " " + e.modelName + " (" + e.fuel + ")") + '</p>');
@@ -644,7 +648,6 @@ var Tech = (function () {
     h.push('</div>');
     return h.join("");
   }
-
   function attach() {
     if (attached || !window.App) return;
     attached = true;
@@ -682,7 +685,6 @@ var Tech = (function () {
       state[k] = el.value;
       refresh();
     });
-
     document.addEventListener("click", function (e) {
       var el = e.target.closest ? e.target.closest("[data-tk]") : null;
       if (!el) return;
@@ -709,21 +711,11 @@ var Tech = (function () {
   }
 
   return {
-    REF: REF,
-    analyze: analyze,
-    info: info,
-    allows: allows,
-    modeAllowed: modeAllowed,
-    sanitize: sanitize,
-    audit: audit,
-    report: report,
-    attach: attach,
-    mount: mount,
-    scan: scan,
-    nameOf: nameOf,
+    REF: REF, analyze: analyze, info: info, allows: allows, modeAllowed: modeAllowed,
+    sanitize: sanitize, audit: audit, report: report, attach: attach, mount: mount,
+    scan: scan, nameOf: nameOf,
     autoSanitize: function () { return state.auto; },
     hideBlocked: function () { return state.hide; },
-    drawerBlock: drawerBlock,
-    state: state
+    drawerBlock: drawerBlock, state: state
   };
 })();
