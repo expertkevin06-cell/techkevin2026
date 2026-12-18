@@ -1,16 +1,16 @@
 {
-  "id": "/",
-  "name": "TechKevin2026",
-  "short_name": "TK2026",
-  "description": "Diagnostic automobile 2018-2027 : 21 000 fiches DTC, pannes connues/TSB, campagnes de rappels, veille automatique, PDF, accès tiers par notification.",
+  "id": "/techkevin2026/",
+  "name": "TechKevin2026 — Banc diagnostic expert",
+  "short_name": "TechKevin26",
+  "description": "Diagnostic automobile 2018-2027 : marques FR/EU/AS/US/CN, motorisations et puissances réelles, DTC, TSB, campagnes de rappel, plans d'entretien 200 000 km, protocoles de remise en état.",
   "lang": "fr",
   "dir": "ltr",
-  "start_url": "./",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait-primary",
-  "background_color": "#0b0f1a",
-  "theme_color": "#0b0f1a",
+  "orientation": "any",
+  "background_color": "#04121f",
+  "theme_color": "#04121f",
   "categories": ["productivity", "utilities", "business"],
   "icons": [
     { "src": "assets/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
@@ -18,6 +18,9 @@
     { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
-  "screenshots": [],
-  "prefer_related_applications": false
+  "shortcuts": [
+    { "name": "Banc de diagnostic", "url": "./index.html#/bench" },
+    { "name": "Plans d'entretien", "url": "./index.html#/care" },
+    { "name": "Administration", "url": "./index.html#/admin" }
+  ]
 }
