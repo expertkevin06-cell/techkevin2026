@@ -3,7 +3,7 @@ var Engine=(function(){
 var D=DATA,BRANDS=D.BRANDS,MODELS=D.MODELS,ENGINES=D.ENGINES,ORGMAP=D.ORGMAP,DTC=D.DTC,MODES=D.MODES,SEED=D.SEED,OPS=D.OPS,REVISE=D.REVISE,norm=D.norm,slug=D.slug;
 var T=(typeof Tech!=="undefined")?Tech:null;
 var CARDS=[],IDX=null,STATS={total:0,seed:0,rule:0,gen:0,custom:0,batches:0,dtc:0,brands:0,models:0,engines:0,fixed:0,blocked:0};
-var FAM={},MODE_INFO={},TIERS={100:"Moteur exact",85:"Famille moteur",80:"Code moteur",70:"Motorisation",60:"Modèle",45:"Marque",30:"Technologie"};
+var FAM={},MODE_INFO={},CODE_VAR={},TIERS={100:"Moteur exact",85:"Famille moteur",80:"Code moteur",70:"Motorisation",60:"Modèle",45:"Marque",30:"Technologie"};
 var THERMAL=["meca","dist","inj","allu","turbo","depol"],ELEC=["bhv","charge","auto"];
 var BROWSE_RULE={score:30,tier:30,label:TIERS[30],reasons:["Protocole transversal · aucune sélection véhicule"],year:null,hp:null,engine:null,family:""};
 var BROWSE_ALL={score:45,tier:45,label:TIERS[45],reasons:["Fiche de la base · aucune sélection véhicule"],year:null,hp:null,engine:null,family:""};
@@ -22,6 +22,16 @@ function modeOK(md,e){
   if(ownersBlock(i.owners,e.brand))return false;
   if(Array.isArray(i.fuels)&&i.fuels.length&&i.fuels.indexOf(e.fuel)<0)return false;
   return true;
+}
+/* Le suffixe « — série CODE » est le seul à ajouter des tokens de code :
+   sa validité est vérifiée sur le texte exact que l'auditeur évaluera. */
+function codeVariantOK(md,e){
+  if(!T)return true;
+  var k=md[0]+"|"+e.key;
+  if(CODE_VAR[k]!==undefined)return CODE_VAR[k];
+  var ok=T.modeAllowed(md[0]+" "+md[1]+" "+e.code,e);
+  CODE_VAR[k]=ok;
+  return ok;
 }
 function applies(o,f,md){
   var t=md[0],elec=f==="Électrique"||f==="Hybride"||f==="PHEV";
@@ -196,6 +206,7 @@ function generate(count,startIndex){
       panne:["Retour terrain atelier","Base pannes connues","Expertise "+eng.brandName]};
     var src=srcMap[kind][Math.floor(r()*srcMap[kind].length)];
     var v=Math.floor(r()*4);
+    if(v===2&&!codeVariantOK(md,eng))v=0;
     var suffix=[""," — lot "+(1+Math.floor(idx/n))," — série "+eng.code," — "+(y0+Math.floor(r()*(y1-y0+1)))][v];
     out.push({id:"GEN-"+String(idx).padStart(7,"0"),origin:"gen",idx:idx,scope:"engine",unresolved:false,
       brands:[eng.brand],targets:[eng.model],famIds:[familyId(eng)],engKeys:[eng.key],
@@ -247,13 +258,15 @@ function persistFixes(list){
 function load(){
   CARDS=seedCards();
   return IDB.all("cards").then(function(stored){
-    var repaired=[];
+    var repMap={},kept=[];
     if(stored&&stored.length){
       for(var i=0;i<stored.length;i++){
         var c=stored[i];
-        if(T){var res=T.sanitize(c);if(res.changed&&T.autoSanitize())repaired.push(c);}
+        if(!c)continue;
+        if(T){var res=T.sanitize(c);if(res.changed&&T.autoSanitize())repMap[c.id]=c;}
+        kept.push(c);
       }
-      CARDS=CARDS.concat(stored);
+      CARDS=CARDS.concat(kept);
     }
     var custom=Store.read(CONFIG.K.custom,[]);
     if(custom&&custom.length){
@@ -261,6 +274,7 @@ function load(){
       CARDS=CARDS.concat(custom);
     }
     buildIndex();refreshStats();
+    var repaired=Object.keys(repMap).map(function(k){return repMap[k];});
     if(repaired.length)setTimeout(function(){persistFixes(repaired);},400);
     return STATS;
   }).catch(function(){buildIndex();refreshStats();return STATS;});
@@ -597,6 +611,7 @@ function fixAttribution(){
 function reset(){
   return IDB.clear("cards").catch(function(){}).then(function(){
     Store.del(CONFIG.K.meta);Store.del(CONFIG.K.custom);
+    CODE_VAR={};MODE_INFO={};
     CARDS=seedCards();buildIndex();refreshStats();return STATS;
   });
 }
