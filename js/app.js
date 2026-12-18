@@ -1,325 +1,510 @@
 "use strict";
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const nf=n=>Number(n||0).toLocaleString("fr-FR");
-const hm=m=>{const h=Math.floor(m/60),r=m%60;return h?h+"h"+(r?String(r).padStart(2,"0"):""):r+" min";};
-const admin=()=>Session.admin(), tier=()=>Session.tier();
+var $=function(s){return document.querySelector(s);};
+var $$=function(s){return Array.from(document.querySelectorAll(s));};
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function nf(n){return Number(n||0).toLocaleString("fr-FR");}
+function hm(m){var h=Math.floor(m/60),r=m%60;return h?h+"h"+(r?String(r).padStart(2,"0"):""):r+" min";}
+function admin(){return Session.admin();}
+function tier(){return Session.tier();}
 function toast(msg,kind){
-  const t=document.createElement("div"); t.className="toast"+(kind?" "+kind:""); t.textContent=msg;
+  var t=document.createElement("div");t.className="toast"+(kind?" "+kind:"");t.textContent=msg;
   document.getElementById("toasts").appendChild(t);
-  setTimeout(()=>{t.style.opacity="0";t.style.transform="translateY(10px)";setTimeout(()=>t.remove(),300);},4200);
+  setTimeout(function(){t.style.opacity="0";t.style.transform="translateY(10px)";setTimeout(function(){t.remove();},300);},4200);
 }
-function nav(h){ if(location.hash===h) App.route(); else location.hash=h; }
-async function copy(txt){
-  try{ if(navigator.clipboard){await navigator.clipboard.writeText(txt);return true;} }catch(e){}
-  const ta=document.createElement("textarea"); ta.value=txt; ta.style.position="fixed"; ta.style.opacity="0";
-  document.body.appendChild(ta); ta.select(); const ok=document.execCommand("copy"); ta.remove(); return ok;
+function nav(h){if(location.hash===h)App.route();else location.hash=h;}
+function copy(txt){
+  if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(txt).then(function(){return true;}).catch(function(){return legacy();});
+  return Promise.resolve(legacy());
+  function legacy(){var ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";
+    document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand("copy");}catch(e){}ta.remove();return ok;}
 }
 
-const App = {
+var App={
   sel:{brand:"",model:"",year:"",fam:"",hp:""},
   filt:{q:"",sev:[],kind:"",organs:[],sort:"sev",done:false},
   use:{km:15000,sev:"normale",clim:"tempere"},
-  page:0, view:"bench", adminTab:"lots", plan:null, notes:{}, deferred:null, poll:null, busy:false,
+  page:0,view:"bench",adminTab:"lots",plan:null,notes:{},deferred:null,poll:null,busy:false,
 
-  async boot(){
-    const step=(p,t)=>{ const f=$("#boot-fill"),s=$("#boot-step"); if(f)f.style.width=p+"%"; if(s)s.textContent=t; };
-    try{
-      step(12,"Noyau documentaire…"); await Auth.init();
-      step(30,"Index des fiches…"); await Engine.load();
-      step(48,"Fond marin…"); Sea.start();
-      this.notes=Store.read(CONFIG.K.notes,{});
-      if(!Session.get()) await Auth.auto();
-      step(62,"Auto-vérification…"); await SelfTest.run();
-      step(78,"Interface…"); this.route(); this.startPoll();
+  boot:function(){
+    var self=this;
+    function step(p,t){var f=$("#boot-fill"),s=$("#boot-step");if(f)f.style.width=p+"%";if(s)s.textContent=t;}
+    step(10,"Noyau documentaire…");
+    Auth.init().then(function(){
+      step(30,"Index des fiches…");return Engine.load();
+    }).then(function(){
+      step(50,"Fond marin…");Sea.start();
+      self.notes=Store.read(CONFIG.K.notes,{});
+      return Session.get()?Promise.resolve():Auth.auto();
+    }).then(function(){
+      step(68,"Auto-vérification…");return SelfTest.run();
+    }).then(function(){
+      step(84,"Interface…");self.route();self.startPoll();
       step(100,"Prêt");
-      setTimeout(()=>{ const b=$("#boot"); b.classList.add("off"); setTimeout(()=>b.remove(),600); $("#app").hidden=false; },260);
-      const fails=SelfTest.fails();
+      setTimeout(function(){var b=$("#boot");if(b){b.classList.add("off");setTimeout(function(){b.remove();},600);}$("#app").hidden=false;},240);
+      var fails=SelfTest.fails();
       toast(fails.length?"⚠ "+fails.length+" contrôle(s) en écart — voir 🩺":"✅ Autocontrôle OK · "+nf(Engine.stats().total)+" fiches",fails.length?"warn":"ok");
-      if(admin()&&CONFIG.AUTO_BATCH&&Engine.stats().total<CONFIG.AUTO_TARGET) setTimeout(()=>this.runBatch(CONFIG.BATCH,true),1200);
-      window.addEventListener("hashchange",()=>this.route());
-      window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();this.deferred=e;});
-      window.addEventListener("online",()=>{this.net();this.pollNow();});
-      window.addEventListener("offline",()=>this.net());
-    }catch(e){
-      const f=$("#fatal"); f.hidden=false; $("#fatal-msg").textContent=e.message||String(e);
-      $("#boot").classList.add("off"); $("#app").hidden=false;
-    }
-  },
-
-  startPoll(){ if(this.poll)clearInterval(this.poll); this.pollNow(); this.poll=setInterval(()=>this.pollNow(),CONFIG.POLL); },
-  async pollNow(){
-    if(!navigator.onLine) return;
-    let m=[]; try{ m=await Bus.poll(); }catch(e){ return; }
-    if(!m.length) return;
-    m.forEach(x=>{
-      if(x.type==="req"&&admin()) toast("🔔 Demande d'accès : "+(x.name||"")+" ("+x.ref+")","warn");
-      if(x.type==="dec"&&x.status==="revoked"&&Session.get()&&Session.get().code===x.code){
-        Auth.logout(); toast("🚫 Accès révoqué","bad"); this.route();
-      }
+      if(admin()&&CONFIG.AUTO_BATCH&&Engine.stats().total<CONFIG.AUTO_TARGET)setTimeout(function(){self.runBatch(CONFIG.BATCH,true);},1200);
+      window.addEventListener("hashchange",function(){self.route();});
+      window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();self.deferred=e;});
+      window.addEventListener("online",function(){self.net();self.pollNow();});
+      window.addEventListener("offline",function(){self.net();});
+    }).catch(function(e){
+      var f=$("#fatal");f.hidden=false;$("#fatal-msg").textContent=e.message||String(e);
+      var b=$("#boot");if(b)b.classList.add("off");$("#app").hidden=false;
+      self.route();
     });
-    if(admin()&&this.view==="admin") this.renderAdminBody();
   },
-  net(){ const on=navigator.onLine; $$("[data-net]").forEach(e=>{e.textContent=on?"🌐 en ligne":"⛔ hors ligne";e.className="pill "+(on?"on":"off");}); },
 
-  /* ── routeur ── */
-  route(){
-    if(!Session.get()) return this.login();
-    const h=location.hash.replace(/^#\//,"")||"bench";
-    const [v,arg]=h.split("/");
-    if((v==="admin"||v==="import")&&!admin()){ location.hash="#/bench"; toast("🔒 Réservé à l'administrateur","bad"); return; }
-    this.view=v; this.page=0;
-    if(v==="dtc"&&arg) return this.shell(this.dtcView(decodeURIComponent(arg)));
-    const V={bench:()=>this.bench(),faults:()=>this.faultsView(),care:()=>this.careView(),
-      catalog:()=>this.catalog(),import:()=>this.importView(),admin:()=>this.adminView(),diag:()=>this.diagView()};
-    this.shell((V[v]||V.bench)());
+  startPoll:function(){var self=this;if(this.poll)clearInterval(this.poll);this.pollNow();this.poll=setInterval(function(){self.pollNow();},CONFIG.POLL);},
+  pollNow:function(){
+    var self=this;if(!navigator.onLine)return;
+    Bus.poll().then(function(m){
+      if(!m.length)return;
+      m.forEach(function(x){
+        if(x.type==="req"&&admin())toast("🔔 Demande d'accès : "+(x.name||"")+" ("+x.ref+")","warn");
+        if(x.type==="dec"&&x.status==="revoked"&&Session.get()&&Session.get().code===x.code){
+          Auth.logout();toast("🚫 Accès révoqué","bad");self.route();
+        }
+      });
+      if(admin()&&self.view==="admin")self.renderAdminBody();
+    }).catch(function(){});
+  },
+  net:function(){var on=navigator.onLine;$$("[data-net]").forEach(function(e){e.textContent=on?"🌐 en ligne":"⛔ hors ligne";e.className="pill "+(on?"on":"off");});},
+
+  route:function(){
+    if(!Session.get())return this.login();
+    var h=location.hash.replace(/^#\//,"")||"bench";
+    var parts=h.split("/"),v=parts[0],arg=parts[1];
+    if((v==="admin"||v==="import")&&!admin()){location.hash="#/bench";toast("🔒 Réservé à l'administrateur","bad");return;}
+    this.view=v;this.page=0;
+    if(v==="dtc"&&arg)return this.shell(this.dtcView(decodeURIComponent(arg)));
+    var V={bench:this.bench,faults:this.faultsView,care:this.careView,catalog:this.catalog,
+      import:this.importView,admin:this.adminView,diag:this.diagView};
+    this.shell((V[v]||V.bench).call(this));
     window.scrollTo({top:0});
   },
 
-  shell(body){
-    const st=Engine.stats(), role=Session.get().role;
-    const A=v=>this.view===v?"on":"";
-    $("#app").innerHTML=`
-    <header class="top">
-      <div class="brand"><i>⚙</i>Tech<span>Kevin2026</span></div>
-      <span class="pill ${role==="admin"?"admin":"tier"}">${role==="admin"?"ADMIN · accès total":"TIERS · consultation"}</span>
-      <span class="pill" data-net></span>
-      <span class="pill live">${nf(st.total)} fiches</span>
-      <div class="sp"></div>
-      ${admin()?`<button class="btn sm warn" data-a="batch">⚡ Lot 20 000</button>`:""}
-      <button class="btn sm ghost" data-a="install">📥 Installer</button>
-      <button class="btn sm ghost" data-a="share">🔗 Partager</button>
-      <button class="btn sm ghost" data-a="logout">Quitter</button>
-    </header>
-    <nav class="nav">
-      <button data-a="nav" data-v="bench" class="${A("bench")}">🎛 Banc</button>
-      <button data-a="nav" data-v="faults" class="${A("faults")}">⚠ Pannes & campagnes<span class="cnt">${nf(st.total)}</span></button>
-      <button data-a="nav" data-v="care" class="${A("care")}">🔧 Entretien 200 000 km</button>
-      <button data-a="nav" data-v="catalog" class="${A("catalog")}">🚗 Catalogue<span class="cnt">${nf(st.engines)}</span></button>
-      ${admin()?`<button data-a="nav" data-v="import" class="${A("import")}">📥 Import</button>`:""}
-      ${admin()?`<button data-a="nav" data-v="admin" class="${A("admin")}">🛠 Admin</button>`:""}
-      <button data-a="nav" data-v="diag" class="${A("diag")}">🩺 Contrôle</button>
-    </nav>
-    <main>${body}</main>`;
-    this.net(); this.bind();
+  shell:function(body){
+    var st=Engine.stats(),role=Session.get().role,self=this;
+    function A(v){return self.view===v?"on":"";}
+    $("#app").innerHTML=
+    '<header class="top"><div class="brand"><i>⚙</i>Tech<span>Kevin2026</span></div>'+
+    '<span class="pill '+(role==="admin"?"admin":"tier")+'">'+(role==="admin"?"ADMIN · accès total":"TIERS · consultation")+'</span>'+
+    '<span class="pill" data-net></span><span class="pill">'+nf(st.total)+' fiches</span><div class="sp"></div>'+
+    (admin()?'<button class="btn sm warn" data-a="batch">⚡ Lot 20 000</button>':'')+
+    '<button class="btn sm ghost" data-a="install">📥 Installer</button>'+
+    '<button class="btn sm ghost" data-a="share">🔗 Partager</button>'+
+    '<button class="btn sm ghost" data-a="logout">Quitter</button></header>'+
+    '<nav class="nav">'+
+    '<button data-a="nav" data-v="bench" class="'+A("bench")+'">🎛 Banc</button>'+
+    '<button data-a="nav" data-v="faults" class="'+A("faults")+'">⚠ Pannes & campagnes<span class="cnt">'+nf(st.total)+'</span></button>'+
+    '<button data-a="nav" data-v="care" class="'+A("care")+'">🔧 Entretien 200 000 km</button>'+
+    '<button data-a="nav" data-v="catalog" class="'+A("catalog")+'">🚗 Catalogue<span class="cnt">'+nf(st.engines)+'</span></button>'+
+    (admin()?'<button data-a="nav" data-v="import" class="'+A("import")+'">📥 Import</button>':'')+
+    (admin()?'<button data-a="nav" data-v="admin" class="'+A("admin")+'">🛠 Admin</button>':'')+
+    '<button data-a="nav" data-v="diag" class="'+A("diag")+'">🩺 Contrôle</button></nav><main>'+body+'</main>';
+    this.net();this.bind();
   },
 
-  /* ── connexion ── */
-  login(){
-    const rn=()=>"f"+Math.random().toString(36).slice(2,9);
+  login:function(){
+    var self=this;
+    function rn(){return "f"+Math.random().toString(36).slice(2,9);}
     $("#app").hidden=false;
-    $("#app").innerHTML=`<main style="max-width:520px;padding-top:6vh">
-      <div class="card hero" style="text-align:center">
-        <div style="font-size:2.6rem;color:var(--cyan)">⚙</div>
-        <h1 style="font-size:1.6rem">Tech<span style="color:var(--cyan)">Kevin2026</span></h1>
-        <p class="mut">Banc de diagnostic expert · ${CONFIG.Y0}–${CONFIG.Y1}<br>
-        ${nf(DATA.BRANDS.length)} marques · ${nf(DATA.MODELS.length)} modèles · ${nf(DATA.ENGINES.length)} motorisations réelles</p>
-        <div class="row" style="justify-content:center;margin-top:.6rem">
-          ${Object.entries(DATA.REGIONS).map(([k,r])=>`<span class="tag" style="border-color:${r.c};color:${r.c}">${r.flag} ${r.n}</span>`).join("")}
-        </div>
-      </div>
-      <div class="card">
-        <h2>🔑 Administrateur</h2>
-        <p class="mut">Accès total : lots, import, réglages, diffusion, gestion des tiers.</p>
-        <label>Mot de passe administrateur</label>
-        <input id="ap" type="password" name="${rn()}" autocomplete="new-password" placeholder="••••••••" spellcheck="false">
-        <label class="row" style="text-transform:none;letter-spacing:0;font-size:.8rem;color:var(--ink2)">
-          <input type="checkbox" id="rem"> Mémoriser sur cet appareil</label>
-        <button class="btn blk" id="la" style="margin-top:.6rem">Ouvrir la session administrateur</button>
-        <div id="ea"></div>
-      </div>
-      <div class="card">
-        <h2>👁 Tiers — consultation</h2>
-        <p class="mut">Recherche, corrélation, protocoles, plans d'entretien, PDF. Aucun import ni modification.</p>
-        <label>Mot de passe tiers</label>
-        <input id="tp" type="password" name="${rn()}" autocomplete="new-password" placeholder="Mot de passe tiers" spellcheck="false">
-        <button class="btn ghost blk" id="lt" style="margin-top:.6rem">Entrer en consultation</button>
-        <div id="et"></div>
-        <hr style="border-color:var(--line);margin:1rem 0">
-        <label>Code d'accès reçu</label>
-        <input id="tc" name="${rn()}" autocomplete="off" placeholder="TIER-XXXXXX" style="text-transform:uppercase">
-        <div class="row" style="margin-top:.5rem">
-          <button class="btn ghost" id="lc" style="flex:1">Valider le code</button>
-          <button class="btn ghost" id="rq" style="flex:1">🔔 Demander un accès</button>
-        </div><div id="ec"></div>
-      </div>
-      <div class="row" style="justify-content:center"><span class="pill" data-net></span>
-        <button class="btn sm ghost" data-a="install">📥 Installer l'application</button></div>
-    </main>`;
+    $("#app").innerHTML='<main style="max-width:520px;padding-top:6vh">'+
+    '<div class="card hero" style="text-align:center"><div style="font-size:2.6rem;color:var(--cyan)">⚙</div>'+
+    '<h1 style="font-size:1.6rem">Tech<span style="color:var(--cyan)">Kevin2026</span></h1>'+
+    '<p class="mut">Banc de diagnostic expert · '+CONFIG.Y0+'–'+CONFIG.Y1+'<br>'+
+    nf(DATA.BRANDS.length)+' marques · '+nf(DATA.MODELS.length)+' modèles · '+nf(DATA.ENGINES.length)+' motorisations réelles</p>'+
+    '<div class="row" style="justify-content:center;margin-top:.6rem">'+
+    Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+'</span>';}).join("")+
+    '</div></div>'+
+    '<div class="card"><h2>🔑 Administrateur</h2><p class="mut">Accès total : lots, import, réglages, diffusion, gestion des tiers.</p>'+
+    '<label>Mot de passe administrateur</label><input id="ap" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="••••••••" spellcheck="false">'+
+    '<label class="row" style="text-transform:none;letter-spacing:0;font-size:.8rem;color:var(--ink2)"><input type="checkbox" id="rem"> Mémoriser sur cet appareil</label>'+
+    '<button class="btn blk" id="la" style="margin-top:.6rem">Ouvrir la session administrateur</button><div id="ea"></div></div>'+
+    '<div class="card"><h2>👁 Tiers — consultation</h2><p class="mut">Recherche, corrélation, protocoles, plans d\'entretien, PDF. Aucun import ni modification.</p>'+
+    '<label>Mot de passe tiers</label><input id="tp" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="Mot de passe tiers" spellcheck="false">'+
+    '<button class="btn ghost blk" id="lt" style="margin-top:.6rem">Entrer en consultation</button><div id="et"></div>'+
+    '<hr style="border-color:var(--line);margin:1rem 0"><label>Code d\'accès reçu</label>'+
+    '<input id="tc" name="'+rn()+'" autocomplete="off" placeholder="TIER-XXXXXX" style="text-transform:uppercase">'+
+    '<div class="row" style="margin-top:.5rem"><button class="btn ghost" id="lc" style="flex:1">Valider le code</button>'+
+    '<button class="btn ghost" id="rq" style="flex:1">🔔 Demander un accès</button></div><div id="ec"></div></div>'+
+    '<div class="row" style="justify-content:center"><span class="pill" data-net></span>'+
+    '<button class="btn sm ghost" data-a="install">📥 Installer l\'application</button></div></main>';
     this.net();
-    const wipe=()=>["ap","tp","tc"].forEach(i=>{const e=document.getElementById(i);if(e){e.value="";e.setAttribute("value","");}});
-    wipe(); setTimeout(wipe,150); setTimeout(wipe,600);
-    $("#la").onclick=async()=>{ if(await Auth.loginAdmin($("#ap").value,$("#rem").checked)){location.hash="#/bench";this.route();toast("Session administrateur ouverte","ok");} else $("#ea").innerHTML='<div class="mut" style="color:var(--bad);margin-top:.4rem">Mot de passe incorrect.</div>'; };
-    $("#ap").onkeydown=e=>{if(e.key==="Enter")$("#la").click();};
-    $("#lt").onclick=async()=>{ if(await Auth.loginTier($("#tp").value)){location.hash="#/bench";this.route();toast("Mode consultation","ok");} else $("#et").innerHTML='<div class="mut" style="color:var(--bad);margin-top:.4rem">Mot de passe tiers incorrect.</div>'; };
-    $("#tp").onkeydown=e=>{if(e.key==="Enter")$("#lt").click();};
-    $("#lc").onclick=()=>{ if(Auth.loginCode($("#tc").value)){location.hash="#/bench";this.route();toast("Accès par code validé","ok");} else $("#ec").innerHTML='<div class="mut" style="color:var(--bad);margin-top:.4rem">Code invalide ou révoqué.</div>'; };
-    $("#rq").onclick=()=>this.requestModal();
+    function wipe(){["ap","tp","tc"].forEach(function(i){var e=document.getElementById(i);if(e){e.value="";e.setAttribute("value","");}});}
+    wipe();setTimeout(wipe,150);setTimeout(wipe,600);
+    $("#la").onclick=function(){Auth.loginAdmin($("#ap").value,$("#rem").checked).then(function(ok){
+      if(ok){location.hash="#/bench";self.route();toast("Session administrateur ouverte","ok");}
+      else $("#ea").innerHTML='<div class="mut" style="color:var(--bad);margin-top:.4rem">Mot de passe incorrect.</div>';});};
+    $("#ap").onkeydown=function(e){if(e.key==="Enter")$("#la").click();};
+    $("#lt").onclick=function(){Auth.loginTier($("#tp").value).then(function(ok){
+      if(ok){location.hash="#/bench";self.route();toast("Mode consultation","ok");}
+      else $("#et").innerHTML='<div class="mut" style="color:var(--bad);margin-top:.4rem">Mot de passe tiers incorrect.</div>';});};
+    $("#tp").onkeydown=function(e){if(e.key==="Enter")$("#lt").click();};
+    $("#lc").onclick=function(){if(Auth.loginCode($("#tc").value)){location.hash="#/bench";self.route();toast("Accès par code validé","ok");}
+      else $("#ec").innerHTML='<div class="mut" style="color:var(--bad);margin-top:.4rem">Code invalide ou révoqué.</div>';};
+    $("#rq").onclick=function(){self.requestModal();};
     this.bind();
   },
-  requestModal(){
-    const d=document.createElement("div"); d.className="drawer"; d.style.width="min(460px,100%)";
-    d.innerHTML=`<button class="btn sm ghost close" data-a="close">✕</button>
-      <h2>🔔 Demande d'accès</h2>
-      <p class="mut">Notification envoyée à l'administrateur. Réponse en temps réel dans l'application.</p>
-      <label>Nom / atelier</label><input id="rn" autocomplete="off">
-      <label>Usage prévu</label><input id="rno" autocomplete="off" placeholder="Diagnostic atelier, expertise…">
-      <button class="btn blk" id="rs" style="margin-top:.7rem">Envoyer la demande</button><div id="ro"></div>`;
-    const sc=$("#scrim"); sc.hidden=false; document.body.appendChild(d);
-    d.querySelector("#rs").onclick=async()=>{
-      const n=d.querySelector("#rn").value.trim();
-      if(!n){ d.querySelector("#ro").innerHTML='<div class="mut" style="color:var(--bad)">Nom requis.</div>'; return; }
-      const ref=Auth.request(n,d.querySelector("#rno").value.trim());
+  requestModal:function(){
+    var d=document.createElement("div");d.className="drawer";d.style.width="min(460px,100%)";
+    d.innerHTML='<button class="btn sm ghost close" data-a="close">✕</button><h2>🔔 Demande d\'accès</h2>'+
+    '<p class="mut">Notification envoyée à l\'administrateur. Réponse en temps réel dans l\'application.</p>'+
+    '<label>Nom / atelier</label><input id="rn" autocomplete="off"><label>Usage prévu</label><input id="rno" autocomplete="off" placeholder="Diagnostic atelier, expertise…">'+
+    '<button class="btn blk" id="rs" style="margin-top:.7rem">Envoyer la demande</button><div id="ro"></div>';
+    var sc=$("#scrim");sc.hidden=false;document.body.appendChild(d);
+    d.querySelector("#rs").onclick=function(){
+      var n=d.querySelector("#rn").value.trim();
+      if(!n){d.querySelector("#ro").innerHTML='<div class="mut" style="color:var(--bad)">Nom requis.</div>';return;}
+      var ref=Auth.request(n,d.querySelector("#rno").value.trim());
       d.querySelector("#ro").innerHTML='<div class="mut" style="color:var(--teal);margin-top:.5rem">✅ Demande transmise — référence <b>'+esc(ref)+'</b>. Gardez l\'application ouverte pour la réponse.</div>';
     };
-    d.querySelector("[data-a=close]").onclick=()=>{d.remove();sc.hidden=true;};
-    sc.onclick=()=>{d.remove();sc.hidden=true;};
+    d.querySelector("[data-a=close]").onclick=function(){d.remove();sc.hidden=true;};
+    sc.onclick=function(){d.remove();sc.hidden=true;};
   },
 
-  /* ── banc de commande ── */
-  engines(){
-    const s=this.sel;
-    return DATA.ENGINES.filter(e=>
-      (!s.brand||e.brand===s.brand)&&(!s.model||e.model===s.model)&&
-      (!s.year||(e.y0<=+s.year&&e.y1>=+s.year))&&(!s.fam||e.famKey===s.fam)&&(!s.hp||e.hp===+s.hp));
+  engines:function(){
+    var s=this.sel;
+    return DATA.ENGINES.filter(function(e){
+      return (!s.brand||e.brand===s.brand)&&(!s.model||e.model===s.model)&&
+        (!s.year||(e.y0<=+s.year&&e.y1>=+s.year))&&(!s.fam||e.famKey===s.fam)&&(!s.hp||e.hp===+s.hp);
+    });
   },
-  ready(){ const s=this.sel; return !!(s.brand&&s.model&&s.fam&&s.hp); },
-  currentCards(){
-    const list=this.engines();
-    let c=Engine.correlate(list);
-    if(this.filt.q) c=Engine.search(c,this.filt.q);
-    if(this.filt.sev.length) c=c.filter(x=>this.filt.sev.includes(x.sev));
-    if(this.filt.kind) c=c.filter(x=>x.kind===this.filt.kind);
-    if(this.filt.organs.length) c=c.filter(x=>(x.organs||[]).some(o=>this.filt.organs.includes(o)));
-    if(!this.filt.done) c=c.filter(x=>!(this.notes[x.id]&&this.notes[x.id].done));
-    return Engine.sortCards(c,this.filt.sort);
-  },
-  bench(){
-    const s=this.sel, list=this.engines(), cards=this.currentCards();
-    const b=s.brand?DATA.BRANDS.find(x=>x.id===s.brand):null;
-    const models=b?DATA.MODELS.filter(m=>m.brand===b.id&&(!s.year||m.engines.some(e=>e.y0<=+s.year&&e.y1>=+s.year))):[];
-    const m=s.model?DATA.MODELS.find(x=>x.id===s.model):null;
-    const years=m?[...new Set(m.engines.flatMap(e=>{const a=[];for(let y=Math.max(e.y0,CONFIG.Y0);y<=Math.min(e.y1,CONFIG.Y1);y++)a.push(y);return a;}))].sort((a,c)=>c-a):[];
-    const fams=m?[...new Map(m.engines.filter(e=>!s.year||(e.y0<=+s.year&&e.y1>=+s.year)).map(e=>[e.famKey,e])).values()]:[];
-    const hps=m?m.engines.filter(e=>(!s.year||(e.y0<=+s.year&&e.y1>=+s.year))&&(!s.fam||e.famKey===s.fam)):[];
-    const e=list[0], crit=cards.filter(c=>c.sev==="critique").length;
-    const regions=Object.entries(DATA.REGIONS);
-    return `
-    <div class="card hero">
-      <div class="row"><h1>🎛 Banc de diagnostic expert</h1><div class="sp"></div>
-        <span class="pill">${nf(Engine.stats().total)} fiches · ${nf(DATA.ENGINES.length)} motorisations</span></div>
-      <p class="mut">Corrélation stricte marque → modèle → millésime → motorisation → puissance. Les protocoles transversaux ne s'activent que si l'énergie et la technologie réelles correspondent.</p>
-      <div class="row" style="margin-top:.6rem">
-        ${regions.map(([k,r])=>{const n=DATA.BRANDS.filter(x=>x.region===k).length;
-          return `<span class="tag" style="border-color:${r.c};color:${r.c}">${r.flag} ${r.n} · ${n}</span>`;}).join("")}
-      </div>
-      <div class="grid g5" style="margin-top:.9rem">
-        <div><label>1 · Marque</label><select id="s-brand"><option value="">Toutes les marques</option>
-          ${DATA.BRANDS.slice().sort((a,c)=>a.name.localeCompare(c.name)).map(x=>`<option value="${x.id}" ${s.brand===x.id?"selected":""}>${DATA.REGIONS[x.region].flag} ${esc(x.name)}</option>`).join("")}
-        </select></div>
-        <div><label>2 · Modèle</label><select id="s-model" ${b?"":"disabled"}><option value="">${b?"Choisir un modèle":"Marque d'abord"}</option>
-          ${models.map(x=>`<option value="${x.id}" ${s.model===x.id?"selected":""}>${esc(x.name)} · ${x.y0}–${x.y1}</option>`).join("")}
-        </select></div>
-        <div><label>3 · Millésime</label><select id="s-year" ${m?"":"disabled"}><option value="">Toutes années</option>
-          ${years.map(y=>`<option ${s.year==y?"selected":""}>${y}</option>`).join("")}
-        </select></div>
-        <div><label>4 · Cylindrée / type</label><select id="s-fam" ${m?"":"disabled"}><option value="">Toutes motorisations</option>
-          ${fams.map(x=>`<option value="${x.famKey}" ${s.fam===x.famKey?"selected":""}>${esc(x.label)} · ${x.ev?x.disp+" kWh":x.disp+" cm³"}</option>`).join("")}
-        </select></div>
-        <div><label>5 · Puissance réelle</label><select id="s-hp" ${m?"":"disabled"}><option value="">Toutes puissances</option>
-          ${[...new Map(hps.map(x=>[x.hp+"-"+x.code,x])).values()].sort((a,c)=>a.hp-c.hp).map(x=>`<option value="${x.hp}" ${s.hp==x.hp?"selected":""}>${x.hp} ch · ${x.kw} kW · ${esc(x.code)}</option>`).join("")}
-        </select></div>
-      </div>
-      <div class="row" style="margin-top:.7rem">
-        <button class="btn ghost sm" data-a="reset-sel">↺ Nouvelle recherche</button>
-        <button class="btn ghost sm" data-a="rand">🎲 Véhicule au hasard</button>
-        ${this.ready()?`<button class="btn sm" data-a="to-care">🔧 Plan d'entretien</button>`:""}
-        ${e?`<button class="btn ghost sm" data-a="save-view">💾 Mémoriser la vue</button>`:""}
-        <div class="sp"></div>
-        <span class="pill ${this.ready()?"on":""}">${this.ready()?list.length+" motorisation corrélée":(list.length?list.length+" motorisation(s) — affinez":"aucune sélection")}</span>
-      </div>
-      ${e?`<div class="row" style="margin-top:.6rem">
-        <span class="tag c">${esc(e.brandName)} ${esc(e.modelName)}</span>
-        <span class="tag">${esc(e.label)} · ${e.hp} ch / ${e.kw} kW</span>
-        <span class="tag a">${esc(e.code)}</span><span class="tag g">${esc(e.fuel)}</span>
-        <span class="tag v">${esc(e.dist)}</span><span class="tag">${e.nm?e.nm+" N·m":"—"}</span>
-        <span class="tag">${esc(e.tech)}</span><span class="tag">${e.y0}–${e.y1}</span>
-        <span class="tag l">${esc(e.seg)}</span></div>`:""}
-    </div>
-
-    <div class="card">
-      <div class="row"><h2>🔎 Recherche & filtres</h2><div class="sp"></div>
-        <span class="pill">${nf(cards.length)} résultat(s)${crit?" · "+crit+" critique(s)":""}</span></div>
-      <div class="row" style="margin-top:.5rem">
-        <input id="q" value="${esc(this.filt.q)}" placeholder="Symptôme, organe, DTC, TSB… (sans accent : « skoda », « chaine »)" style="flex:1;min-width:240px" autocomplete="off">
-        <select id="f-kind" style="max-width:190px"><option value="">Toutes natures</option>
-          ${Object.entries(CONFIG.KIND).map(([k,v])=>`<option value="${k}" ${this.filt.kind===k?"selected":""}>${v}</option>`).join("")}</select>
-        <select id="f-sort" style="max-width:170px">
-          <option value="sev" ${this.filt.sort==="sev"?"selected":""}>Tri sévérité</option>
-          <option value="year" ${this.filt.sort==="year"?"selected":""}>Année ↓</option>
-          <option value="alpha" ${this.filt.sort==="alpha"?"selected":""}>A → Z</option>
-          <option value="src" ${this.filt.sort==="src"?"selected":""}>Source</option>
-          <option value="cost" ${this.filt.sort==="cost"?"selected":""}>Coût ↓</option></select>
-      </div>
-      <div class="row" style="margin-top:.5rem">
-        <span class="mut">Sévérité</span>
-        <div class="seg" id="sev">
-          ${Object.entries(CONFIG.SEV).map(([k,v])=>`<button data-s="${k}" aria-pressed="${this.filt.sev.includes(k)}"><span class="sev s-${k}"></span>${v.n}</button>`).join("")}
-        </div>
-        <label class="row" style="text-transform:none;letter-spacing:0;font-size:.8rem;color:var(--ink2);margin:0">
-          <input type="checkbox" id="f-done" ${this.filt.done?"checked":""}> Inclure les traitées</label>
-      </div>
-      <div class="row" style="margin-top:.5rem">
-        <span class="mut">Domaines</span>
-        ${DATA.ORGANS.map(o=>`<button class="btn sm ${this.filt.organs.includes(o[0])?"":"ghost"}" data-a="organ" data-o="${o[0]}" style="${this.filt.organs.includes(o[0])?"background:"+o[3]+";color:#04121f":""}">${o[2]} ${o[1]}</button>`).join("")}
-        ${this.filt.organs.length?`<button class="btn sm ghost" data-a="organ-clear">✕ Tous</button>`:""}
-      </div>
-    </div>
-
-    ${this.ready()?this.careSummary():""}
-    <div id="list">${this.cardList(cards)}</div>`;
-  },
-  cardList(cards){
-    if(!cards.length) return `<div class="card empty"><div class="ico">🔍</div><p>Aucune fiche pour cette combinaison.<br>Élargissez la sélection, retirez un filtre ou lancez un lot de 20 000 fiches.</p>
-      ${admin()?`<button class="btn" data-a="batch" style="margin-top:.7rem">⚡ Générer 20 000 fiches</button>`:""}</div>`;
-    const page=cards.slice(this.page*CONFIG.PAGE,(this.page+1)*CONFIG.PAGE);
-    const pages=Math.ceil(cards.length/CONFIG.PAGE);
-    return `<div class="card"><div class="row"><h2>⚠ Fiches corrélées</h2><div class="sp"></div>
-      <button class="btn sm ghost" data-a="copy-all">📋 Copier la page</button>
-      <button class="btn sm ghost" data-a="csv">⬇️ CSV</button>
-      <button class="btn sm ghost" data-a="pdf-all">📄 PDF</button></div>
-      <div style="margin-top:.7rem">${page.map(c=>this.card(c)).join("")}</div>
-      ${pages>1?`<div class="row" style="justify-content:center;margin-top:.8rem">
-        <button class="btn sm ghost" data-a="prev" ${this.page===0?"disabled":""}>◀</button>
-        <span class="mut">Page ${this.page+1} / ${pages}</span>
-        <button class="btn sm ghost" data-a="next" ${this.page>=pages-1?"disabled":""}>▶</button></div>`:""}</div>`;
-  },
-  card(c){
-    const done=this.notes[c.id]&&this.notes[c.id].done;
-    const om=(c.organs||[]).map(o=>DATA.ORGMAP[o]).filter(Boolean);
-    return `<article class="fiche k-${c.sev} ${done?"done":""}" data-a="open" data-id="${esc(c.id)}" tabindex="0">
-      <div class="meta"><span class="sev s-${c.sev}"></span><b>${CONFIG.SEV[c.sev].n}</b>
-        <span class="tag ${c.kind==="rappel"?"r":c.kind==="campagne"?"a":c.kind==="tsb"?"v":"c"}">${CONFIG.KIND[c.kind]}</span>
-        <span class="tag">${c.y0}–${c.y1}</span>
-        <span class="tag">${c.scope==="engine"?"Moteur exact":c.scope==="model"?"Modèle":c.scope==="rule"?"Technologie":"Marque"}</span>
-        ${done?'<span class="tag g">Traitée</span>':""}
-        ${c.cost?`<span class="tag a">${nf(c.cost)} €</span>`:""}
-        ${c.hours?`<span class="tag">${hm(c.hours)}</span>`:""}</div>
-      <h3>${esc(c.title)}</h3>
-      <div>${om.slice(0,4).map(o=>`<span class="tag" style="border-color:${o.c};color:${o.c}">${o.i} ${o.n}</span>`).join("")}</div>
-      <p class="sym">${esc(String(c.sym).slice(0,190))}</p>
-      <div class="meta" style="margin-top:.35rem">
-        ${(c.dtc||[]).slice(0,6).map(d=>`<span class="code" style="font-size:.72rem">${esc(d)}</span>`).join(" ")}
-        <span class="mut">· ${esc(c.src)}</span></div>
-      ${c.vehicle?`<div class="tiny" style="margin-top:.25rem">${esc(c.vehicle)}</div>`:""}
-    </article>`;
+  ready:function(){var s=this.sel;return !!(s.brand&&s.model&&s.fam&&s.hp);},
+  currentCards:function(){
+    var list=this.engines(),c=Engine.correlate(list),f=this.filt,notes=this.notes;
+    if(f.q)c=Engine.search(c,f.q);
+    if(f.sev.length)c=c.filter(function(x){return f.sev.indexOf(x.sev)>=0;});
+    if(f.kind)c=c.filter(function(x){return x.kind===f.kind;});
+    if(f.organs.length)c=c.filter(function(x){return (x.organs||[]).some(function(o){return f.organs.indexOf(o)>=0;});});
+    if(!f.done)c=c.filter(function(x){return !(notes[x.id]&&notes[x.id].done);});
+    return Engine.sortCards(c,f.sort);
   },
 
-  /* ── drawer fiche + protocole ── */
-  openCard(id){
-    const c=Engine.cards().find(x=>x.id===id); if(!c) return;
-    const om=(c.organs||[]).map(o=>DATA.ORGMAP[o]).filter(Boolean);
-    const rel=(c.dtc||[]).map(d=>Engine.dtcInfo(d)).filter(d=>d.known);
-    const d=document.createElement("div"); d.className="drawer"; d.id="dw";
-    d.innerHTML=`<button class="btn sm ghost close" data-a="close">✕ Fermer</button>
-      <div class="row"><span
+  bench:function(){
+    var s=this.sel,list=this.engines(),cards=this.currentCards();
+    var b=s.brand?DATA.BRANDS.find(function(x){return x.id===s.brand;}):null;
+    var models=b?DATA.MODELS.filter(function(m){return m.brand===b.id&&(!s.year||m.engines.some(function(e){return e.y0<=+s.year&&e.y1>=+s.year;}));}):[];
+    var m=s.model?DATA.MODELS.find(function(x){return x.id===s.model;}):null;
+    var years=m?Array.from(new Set(m.engines.reduce(function(a,e){for(var y=Math.max(e.y0,CONFIG.Y0);y<=Math.min(e.y1,CONFIG.Y1);y++)a.push(y);return a;},[]))).sort(function(a,c){return c-a;}):[];
+    var fams=m?Array.from(new Map(m.engines.filter(function(e){return !s.year||(e.y0<=+s.year&&e.y1>=+s.year);}).map(function(e){return [e.famKey,e];})).values()):[];
+    var hps=m?m.engines.filter(function(e){return (!s.year||(e.y0<=+s.year&&e.y1>=+s.year))&&(!s.fam||e.famKey===s.fam);}):[];
+    var e=list[0],crit=cards.filter(function(c){return c.sev==="critique";}).length;
+    var html='<div class="card hero"><div class="row"><h1>🎛 Banc de diagnostic expert</h1><div class="sp"></div>'+
+    '<span class="pill">'+nf(Engine.stats().total)+' fiches · '+nf(DATA.ENGINES.length)+' motorisations</span></div>'+
+    '<p class="mut">Corrélation stricte marque → modèle → millésime → motorisation → puissance. Les protocoles transversaux ne s\'activent que si l\'énergie et la technologie réelles correspondent.</p>'+
+    '<div class="row" style="margin-top:.6rem">'+Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];var n=DATA.BRANDS.filter(function(x){return x.region===k;}).length;
+      return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+' · '+n+'</span>';}).join("")+'</div>'+
+    '<div class="grid g5" style="margin-top:.9rem">'+
+    '<div><label>1 · Marque</label><select id="s-brand"><option value="">Toutes les marques</option>'+
+    DATA.BRANDS.slice().sort(function(a,c){return a.name.localeCompare(c.name);}).map(function(x){return '<option value="'+x.id+'" '+(s.brand===x.id?"selected":"")+'>'+DATA.REGIONS[x.region].flag+' '+esc(x.name)+'</option>';}).join("")+'</select></div>'+
+    '<div><label>2 · Modèle</label><select id="s-model" '+(b?"":"disabled")+'><option value="">'+(b?"Choisir un modèle":"Marque d'abord")+'</option>'+
+    models.map(function(x){return '<option value="'+x.id+'" '+(s.model===x.id?"selected":"")+'>'+esc(x.name)+' · '+x.y0+'–'+x.y1+'</option>';}).join("")+'</select></div>'+
+    '<div><label>3 · Millésime</label><select id="s-year" '+(m?"":"disabled")+'><option value="">Toutes années</option>'+
+    years.map(function(y){return '<option '+(s.year==y?"selected":"")+'>'+y+'</option>';}).join("")+'</select></div>'+
+    '<div><label>4 · Cylindrée / type</label><select id="s-fam" '+(m?"":"disabled")+'><option value="">Toutes motorisations</option>'+
+    fams.map(function(x){return '<option value="'+x.famKey+'" '+(s.fam===x.famKey?"selected":"")+'>'+esc(x.label)+' · '+(x.ev?x.disp+" kWh":x.disp+" cm³")+'</option>';}).join("")+'</select></div>'+
+    '<div><label>5 · Puissance réelle</label><select id="s-hp" '+(m?"":"disabled")+'><option value="">Toutes puissances</option>'+
+    Array.from(new Map(hps.map(function(x){return [x.hp+"-"+x.code,x];})).values()).sort(function(a,c){return a.hp-c.hp;}).map(function(x){return '<option value="'+x.hp+'" '+(s.hp==x.hp?"selected":"")+'>'+x.hp+' ch · '+x.kw+' kW · '+esc(x.code)+'</option>';}).join("")+'</select></div></div>'+
+    '<div class="row" style="margin-top:.7rem"><button class="btn ghost sm" data-a="reset-sel">↺ Nouvelle recherche</button>'+
+    '<button class="btn ghost sm" data-a="rand">🎲 Véhicule au hasard</button>'+
+    (this.ready()?'<button class="btn sm" data-a="to-care">🔧 Plan d\'entretien</button>':'')+
+    (e?'<button class="btn ghost sm" data-a="save-view">💾 Mémoriser la vue</button>':'')+
+    '<div class="sp"></div><span class="pill '+(this.ready()?"on":"")+'">'+(this.ready()?list.length+" motorisation corrélée":(list.length?list.length+" motorisation(s) — affinez":"aucune sélection"))+'</span></div>'+
+    (e?'<div class="row" style="margin-top:.6rem"><span class="tag c">'+esc(e.brandName)+' '+esc(e.modelName)+'</span>'+
+      '<span class="tag">'+esc(e.label)+' · '+e.hp+' ch / '+e.kw+' kW</span><span class="tag a">'+esc(e.code)+'</span>'+
+      '<span class="tag g">'+esc(e.fuel)+'</span><span class="tag v">'+esc(e.dist)+'</span>'+
+      '<span class="tag">'+(e.nm?e.nm+" N·m":"—")+'</span><span class="tag">'+esc(e.tech)+'</span>'+
+      '<span class="tag">'+e.y0+'–'+e.y1+'</span><span class="tag l">'+esc(e.seg)+'</span></div>':'')+'</div>'+
+    '<div class="card"><div class="row"><h2>🔎 Recherche & filtres</h2><div class="sp"></div>'+
+    '<span class="pill">'+nf(cards.length)+' résultat(s)'+(crit?" · "+crit+" critique(s)":"")+'</span></div>'+
+    '<div class="row" style="margin-top:.5rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="Symptôme, organe, DTC, TSB… (sans accent : « skoda », « chaine »)" style="flex:1;min-width:240px" autocomplete="off">'+
+    '<select id="f-kind" style="max-width:190px"><option value="">Toutes natures</option>'+
+    Object.keys(CONFIG.KIND).map(function(k){return '<option value="'+k+'" '+(this.filt.kind===k?"selected":"")+'>'+CONFIG.KIND[k]+'</option>';}.bind(this)).join("")+'</select>'+
+    '<select id="f-sort" style="max-width:170px">'+
+    [["sev","Tri sévérité"],["year","Année ↓"],["alpha","A → Z"],["src","Source"],["cost","Coût ↓"]].map(function(o){return '<option value="'+o[0]+'" '+(this.filt.sort===o[0]?"selected":"")+'>'+o[1]+'</option>';}.bind(this)).join("")+'</select></div>'+
+    '<div class="row" style="margin-top:.5rem"><span class="mut">Sévérité</span><div class="seg" id="sev">'+
+    Object.keys(CONFIG.SEV).map(function(k){return '<button data-s="'+k+'" aria-pressed="'+(this.filt.sev.indexOf(k)>=0)+'"><span class="sev s-'+k+'"></span>'+CONFIG.SEV[k].n+'</button>';}.bind(this)).join("")+'</div>'+
+    '<label class="row" style="text-transform:none;letter-spacing:0;font-size:.8rem;color:var(--ink2);margin:0"><input type="checkbox" id="f-done" '+(this.filt.done?"checked":"")+'> Inclure les traitées</label></div>'+
+    '<div class="row" style="margin-top:.5rem"><span class="mut">Domaines</span>'+
+    DATA.ORGANS.map(function(o){var on=this.filt.organs.indexOf(o[0])>=0;
+      return '<button class="btn sm '+(on?"":"ghost")+'" data-a="organ" data-o="'+o[0]+'" style="'+(on?"background:"+o[3]+";color:#04121f":"")+'">'+o[2]+' '+o[1]+'</button>';}.bind(this)).join("")+
+    (this.filt.organs.length?'<button class="btn sm ghost" data-a="organ-clear">✕ Tous</button>':'')+'</div></div>'+
+    this.seaDock()+
+    (this.ready()?this.careSummary():"")+
+    '<div id="list">'+this.cardList(cards)+'</div>';
+    return html;
+  },
+
+  seaDock:function(){
+    var c=Sea.get();
+    function ctl(k,label,min,max,step,fmt){
+      return '<div class="ctl"><label>'+label+' <output id="o-'+k+'">'+(fmt?fmt(c[k]):c[k])+'</output></label>'+
+      '<input type="range" data-sea="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+c[k]+'"></div>';
+    }
+    return '<div class="card"><div class="row"><h2>🌊 Ambiance marine — réglages live</h2><div class="sp"></div>'+
+    '<button class="btn sm ghost" data-a="sea-reset">↺ Défaut</button>'+
+    '<button class="btn sm ghost" data-a="sea-random">🎲 Aléatoire</button>'+
+    '<button class="btn sm ghost" data-a="sea-export">🖼 Export PNG</button></div>'+
+    '<p class="mut">Le fond « mer qui s\'écoule » est rendu en canvas ; chaque réglage s\'applique immédiatement.</p>'+
+    '<div class="seadock" style="margin-top:.6rem">'+
+    ctl("speed","Vitesse",0,3,.05)+ctl("amp","Amplitude",0,3,.05)+ctl("density","Densité",.2,3,.05)+
+    ctl("glow","Lumière",0,1.5,.05)+ctl("depth","Profondeur",0,1,.05)+ctl("hue","Teinte",150,260,1)+
+    ctl("foam","Écume",0,1.5,.05)+ctl("drift","Dérive",0,2,.05)+
+    '<div class="ctl"><label>Qualité <output id="o-quality">'+(c.quality>=1?"haute":"éco")+'</output></label>'+
+    '<select data-sea="quality"><option value="1" '+(c.quality>=1?"selected":"")+'>Haute (2×)</option><option value="0.6" '+(c.quality<1?"selected":"")+'>Éco (1.25×)</option></select></div>'+
+    '</div></div>';
+  },
+
+  cardList:function(cards){
+    if(!cards.length)return '<div class="card empty"><div class="ico">🔍</div><p>Aucune fiche pour cette combinaison.<br>Élargissez la sélection, retirez un filtre ou lancez un lot de 20 000 fiches.</p>'+
+      (admin()?'<button class="btn" data-a="batch" style="margin-top:.7rem">⚡ Générer 20 000 fiches</button>':'')+'</div>';
+    var page=cards.slice(this.page*CONFIG.PAGE,(this.page+1)*CONFIG.PAGE),pages=Math.ceil(cards.length/CONFIG.PAGE);
+    return '<div class="card"><div class="row"><h2>⚠ Fiches corrélées</h2><div class="sp"></div>'+
+    '<button class="btn sm ghost" data-a="copy-all">📋 Copier la page</button>'+
+    '<button class="btn sm ghost" data-a="csv">⬇️ CSV</button>'+
+    '<button class="btn sm ghost" data-a="pdf-all">📄 PDF</button></div>'+
+    '<div style="margin-top:.7rem">'+page.map(this.card).join("")+'</div>'+
+    (pages>1?'<div class="row" style="justify-content:center;margin-top:.8rem">'+
+      '<button class="btn sm ghost" data-a="prev" '+(this.page===0?"disabled":"")+'>◀</button>'+
+      '<span class="mut">Page '+(this.page+1)+' / '+pages+'</span>'+
+      '<button class="btn sm ghost" data-a="next" '+(this.page>=pages-1?"disabled":"")+'>▶</button></div>':'')+'</div>';
+  },
+  card:function(c){
+    var done=App.notes[c.id]&&App.notes[c.id].done;
+    var om=(c.organs||[]).map(function(o){return DATA.ORGMAP[o];}).filter(Boolean);
+    return '<article class="fiche k-'+c.sev+(done?" done":"")+'" data-a="open" data-id="'+esc(c.id)+'" tabindex="0">'+
+    '<div class="meta"><span class="sev s-'+c.sev+'"></span><b>'+CONFIG.SEV[c.sev].n+'</b>'+
+    '<span class="tag '+(c.kind==="rappel"?"r":c.kind==="campagne"?"a":c.kind==="tsb"?"v":"c")+'">'+CONFIG.KIND[c.kind]+'</span>'+
+    '<span class="tag">'+c.y0+'–'+c.y1+'</span>'+
+    '<span class="tag">'+(c.scope==="engine"?"Moteur exact":c.scope==="model"?"Modèle":c.scope==="rule"?"Technologie":"Marque")+'</span>'+
+    (done?'<span class="tag g">Traitée</span>':'')+
+    (c.cost?'<span class="tag a">'+nf(c.cost)+' €</span>':'')+
+    (c.hours?'<span class="tag">'+hm(c.hours)+'</span>':'')+'</div>'+
+    '<h3>'+esc(c.title)+'</h3><div>'+om.slice(0,4).map(function(o){return '<span class="tag" style="border-color:'+o.c+';color:'+o.c+'">'+o.i+' '+o.n+'</span>';}).join("")+'</div>'+
+    '<p class="sym">'+esc(String(c.sym).slice(0,190))+'</p>'+
+    '<div class="meta" style="margin-top:.35rem">'+(c.dtc||[]).slice(0,6).map(function(d){return '<span class="code" style="font-size:.72rem">'+esc(d)+'</span>';}).join(" ")+
+    '<span class="mut">· '+esc(c.src)+'</span></div>'+
+    (c.vehicle?'<div class="tiny" style="margin-top:.25rem">'+esc(c.vehicle)+'</div>':'')+'</article>';
+  },
+
+  openCard:function(id){
+    var c=Engine.cards().find(function(x){return x.id===id;});if(!c)return;
+    var om=(c.organs||[]).map(function(o){return DATA.ORGMAP[o];}).filter(Boolean);
+    var rel=(c.dtc||[]).map(function(d){return Engine.dtcInfo(d);}).filter(function(d){return d.known;});
+    var done=this.notes[c.id]&&this.notes[c.id].done;
+    var d=document.createElement("div");d.className="drawer";d.id="dw";
+    d.innerHTML='<button class="btn sm ghost close" data-a="close">✕ Fermer</button>'+
+    '<div class="row"><span class="sev s-'+c.sev+'"></span><b>'+CONFIG.SEV[c.sev].n+'</b>'+
+    '<span class="tag '+(c.kind==="rappel"?"r":c.kind==="campagne"?"a":c.kind==="tsb"?"v":"c")+'">'+CONFIG.KIND[c.kind]+'</span>'+
+    '<span class="tag">'+c.y0+'–'+c.y1+'</span></div>'+
+    '<h2 style="margin:.5rem 0">'+esc(c.title)+'</h2>'+
+    (c.vehicle?'<p class="mut">'+esc(c.vehicle)+'</p>':'')+
+    '<div style="margin:.4rem 0">'+om.map(function(o){return '<span class="tag" style="border-color:'+o.c+';color:'+o.c+'">'+o.i+' '+o.n+'</span>';}).join("")+'</div>'+
+    '<div class="card" style="margin:.7rem 0"><h3>🩺 Symptômes</h3><p style="font-size:.88rem;margin-top:.3rem">'+esc(c.sym)+'</p></div>'+
+    (rel.length?'<div class="card" style="margin:.7rem 0"><h3>🔎 Codes DTC liés</h3>'+
+      rel.map(function(r){return '<div style="margin-top:.5rem"><span class="code">'+esc(r.code)+'</span> <b>'+esc(r.label)+'</b>'+
+      '<p class="mut" style="margin-top:.2rem">Causes : '+esc(r.causes)+'</p><p class="mut">Contrôle : '+esc(r.check)+'</p>'+
+      '<button class="btn sm ghost" data-a="dtc" data-code="'+esc(r.code)+'" style="margin-top:.3rem">Voir '+r.related.length+' fiche(s) liée(s)</button></div>';}).join("")+'</div>':'')+
+    '<div class="card" style="margin:.7rem 0"><h3>🛠 Protocole de remise en état</h3><ol class="proto" style="margin-top:.4rem">'+
+    (c.proto||[]).map(function(p){return '<li>'+esc(p)+'</li>';}).join("")+'</ol></div>'+
+    '<div class="grid g3"><div class="card stat"><b>'+nf(c.cost||0)+' €</b><span>Estimation pièces + MO</span></div>'+
+    '<div class="card stat"><b>'+hm(c.hours||0)+'</b><span>Temps atelier</span></div>'+
+    '<div class="card stat"><b>'+(c.dtc||[]).length+'</b><span>DTC liés</span></div></div>'+
+    '<div class="card"><h3>📦 Pièces à prévoir</h3><p style="font-size:.88rem;margin-top:.3rem">'+esc(c.parts||"Selon diagnostic")+'</p>'+
+    '<p class="mut" style="margin-top:.4rem">Source : '+esc(c.src)+' · Confirmer l\'éligibilité au VIN avant intervention.</p></div>'+
+    '<div class="row" style="margin-top:.6rem">'+
+    '<button class="btn '+(done?"ghost":"ok")+'" data-a="done" data-id="'+esc(c.id)+'">'+(done?"↩ Rouvrir":"✓ Marquer traitée")+'</button>'+
+    '<button class="btn ghost" data-a="copy-card" data-id="'+esc(c.id)+'">📋 Copier</button>'+
+    '<button class="btn ghost" data-a="pdf-card" data-id="'+esc(c.id)+'">📄 PDF</button></div>';
+    var sc=$("#scrim");sc.hidden=false;document.body.appendChild(d);
+    var self=this;
+    function close(){d.remove();sc.hidden=true;}
+    sc.onclick=close;
+    d.addEventListener("click",function(e){
+      var el=e.target.closest("[data-a]");if(!el)return;
+      var a=el.getAttribute("data-a");
+      if(a==="close")close();
+      else if(a==="done"){self.toggleDone(el.getAttribute("data-id"));close();self.refreshList();}
+      else if(a==="copy-card"){copy(IO.cardText(c)).then(function(ok){toast(ok?"📋 Fiche copiée":"Copie indisponible",ok?"ok":"bad");});}
+      else if(a==="pdf-card"){IO.cardPDF(c);toast("📄 PDF généré","ok");}
+      else if(a==="dtc"){close();nav("#/dtc/"+el.getAttribute("data-code"));}
+    });
+  },
+  toggleDone:function(id){
+    this.notes[id]=this.notes[id]||{};
+    this.notes[id].done=!this.notes[id].done;
+    this.notes[id].at=Date.now();
+    Store.write(CONFIG.K.notes,this.notes);
+    toast(this.notes[id].done?"✓ Fiche marquée traitée":"↩ Fiche rouverte","ok");
+  },
+  refreshList:function(){
+    var l=$("#list");if(l)l.innerHTML=this.cardList(this.currentCards());
+  },
+
+  careSummary:function(){
+    var e=this.engines()[0];if(!e)return "";
+    var p=Engine.plan(e,this.use);
+    return '<div class="card"><div class="row"><h2>🔧 Plan d\'entretien — aperçu</h2><div class="sp"></div>'+
+    '<button class="btn sm" data-a="to-care">Ouvrir le plan complet</button></div>'+
+    '<div class="grid g3" style="margin-top:.6rem">'+
+    '<div class="card stat" style="margin:0"><b>'+nf(p.total)+' €</b><span>Total 200 000 km</span></div>'+
+    '<div class="card stat" style="margin:0"><b>'+Math.round(p.mins/60)+' h</b><span>Atelier cumulé</span></div>'+
+    '<div class="card stat" style="margin:0"><b>'+p.schedule.length+'</b><span>Échéances</span></div></div>'+
+    '<p class="mut" style="margin-top:.5rem">'+esc(e.label)+' '+e.hp+' ch · '+esc(e.dist)+' · '+esc(e.tech)+
+    (p.revs.length?' · '+p.revs.length+' intervalle(s) révisé(s) documenté(s)':'')+'</p></div>';
+  },
+
+  careView:function(){
+    var e=this.engines()[0];
+    if(!e)return '<div class="card empty"><div class="ico">🔧</div><p>Sélectionnez un véhicule complet dans le banc pour générer son plan d\'entretien.</p>'+
+      '<button class="btn" data-a="nav" data-v="bench" style="margin-top:.7rem">🎛 Aller au banc</button></div>'+this.seaDock();
+    var p=this.plan||Engine.plan(e,this.use);this.plan=p;
+    var rail=p.schedule.map(function(s){
+      var pos=Math.min(100,(s.km/200000)*100);
+      var cls=s.crit?"crit":(s.cost>=400?"maj":"");
+      return '<b class="'+cls+'" style="left:'+pos+'%" data-a="jump" data-km="'+s.km+'" title="'+nf(s.km)+' km — '+nf(s.cost)+' €"></b><i style="left:'+pos+'%">'+(s.km/1000)+'k</i>';
+    }).join("");
+    var steps=p.schedule.map(function(s){
+      var cls=s.cost>=400?"big":s.cost>=150?"mid":"";
+      return '<div class="step '+cls+'" id="km-'+s.km+'"><div class="row" style="justify-content:space-between">'+
+      '<b style="font-size:1rem">'+nf(s.km)+' km</b><span class="tag c">'+nf(s.cost)+' € · '+hm(s.min)+'</span></div>'+
+      '<div style="margin-top:.4rem">'+s.ops.map(function(o){
+        return '<div class="op"><span>'+(o.rev?'<span class="tag a">RÉVISÉ</span> ':o.crit?'<span class="tag r">CRITIQUE</span> ':'')+esc(o.name)+
+        (o.note?'<div class="tiny">'+esc(o.note)+'</div>':'')+'</span><span>'+(o.cost?nf(o.cost)+' € · ':'')+o.min+' min</span></div>';
+      }).join("")+'</div></div>';
+    }).join("");
+    return '<div class="card hero"><div class="row"><h1>🔧 Plan d\'entretien — 0 à 200 000 km</h1><div class="sp"></div>'+
+    '<button class="btn sm ghost" data-a="plan-pdf">📄 PDF</button>'+
+    '<button class="btn sm ghost" data-a="plan-copy">📋 Copier</button>'+
+    '<button class="btn sm ghost" data-a="plan-txt">⬇️ .txt</button></div>'+
+    '<div class="row" style="margin-top:.5rem"><span class="tag c">'+esc(e.brandName)+' '+esc(e.modelName)+'</span>'+
+    '<span class="tag">'+esc(e.label)+' · '+e.hp+' ch / '+e.kw+' kW</span><span class="tag a">'+esc(e.code)+'</span>'+
+    '<span class="tag g">'+esc(e.fuel)+'</span><span class="tag v">'+esc(e.dist)+'</span><span class="tag">'+esc(e.tech)+'</span></div>'+
+    '<div class="grid g3" style="margin-top:.8rem">'+
+    '<div><label>Usage annuel (km)</label><input id="u-km" type="number" min="1000" max="100000" step="1000" value="'+this.use.km+'"></div>'+
+    '<div><label>Sollicitation</label><select id="u-sev">'+[["normale","Normale"],["mixte","Mixte"],["severe","Sévère"]].map(function(o){return '<option value="'+o[0]+'" '+(this.use.sev===o[0]?"selected":"")+'>'+o[1]+'</option>';}.bind(this)).join("")+'</select></div>'+
+    '<div><label>Climat</label><select id="u-clim">'+[["tempere","Tempéré"],["froid","Froid"],["chaud","Chaud"]].map(function(o){return '<option value="'+o[0]+'" '+(this.use.clim===o[0]?"selected":"")+'>'+o[1]+'</option>';}.bind(this)).join("")+'</select></div></div>'+
+    '<div class="grid g3" style="margin-top:.8rem">'+
+    '<div class="card stat" style="margin:0"><b>'+nf(p.total)+' €</b><span>Coût total 200 000 km</span></div>'+
+    '<div class="card stat" style="margin:0"><b>'+Math.round(p.mins/60)+' h</b><span>Temps atelier cumulé</span></div>'+
+    '<div class="card stat warn" style="margin:0"><b>'+nf(p.perYear)+' €</b><span>Coût / an</span></div></div>'+
+    '<div class="grid g3" style="margin-top:.6rem">'+
+    '<div class="card stat" style="margin:0"><b>'+p.per1000+' €</b><span>Coût / 1 000 km</span></div>'+
+    '<div class="card stat" style="margin:0"><b>'+p.schedule.length+'</b><span>Échéances</span></div>'+
+    '<div class="card stat" style="margin:0"><b>'+p.revs.length+'</b><span>Intervalles révisés</span></div></div>'+
+    '<h3 style="margin-top:.9rem">📅 Frise des échéances</h3><div class="rail">'+rail+'</div>'+
+    '<p class="mut">Point ambre = échéance majeure (≥ 400 €) · point rouge = opération critique. Cliquez un point pour aller au détail.</p></div>'+
+    (p.revs.length?'<div class="card"><h2>📐 Intervalles révisés documentés</h2>'+
+      p.revs.map(function(r){return '<div class="step mid"><div class="row" style="justify-content:space-between"><b>'+esc(r[0])+'</b>'+
+      '<span class="tag a">'+nf(r[1])+' → '+nf(r[2])+' km</span></div><p class="mut" style="margin-top:.3rem">'+esc(r[5])+' · '+esc(r[6])+
+      ' · '+(r[3])+' → '+(r[4])+' mois</p></div>';}).join("")+'</div>':'')+
+    '<div class="card"><h2>🧾 Détail par échéance ('+p.schedule.length+')</h2>'+steps+
+    '<p class="mut" style="margin-top:.8rem">Estimations indicatives pièces + main-d\'œuvre. Intervalles et références à confirmer au VIN et au carnet constructeur.</p></div>'+
+    this.seaDock();
+  },
+
+  faultsView:function(){
+    var cards=this.currentCards();
+    return '<div class="card hero"><div class="row"><h1>⚠ Pannes, campagnes & TSB</h1><div class="sp"></div>'+
+    '<span class="pill">'+nf(cards.length)+' / '+nf(Engine.stats().total)+' fiches</span></div>'+
+    '<p class="mut">Recherche plein texte sans accents sur toute la base. Affinez par nature, sévérité et domaine.</p>'+
+    '<div class="row" style="margin-top:.6rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="courroie humide, adblue, chaine, freinage, P0016, spring…" style="flex:1;min-width:240px" autocomplete="off">'+
+    '<select id="f-kind" style="max-width:190px"><option value="">Toutes natures</option>'+
+    Object.keys(CONFIG.KIND).map(function(k){return '<option value="'+k+'" '+(this.filt.kind===k?"selected":"")+'>'+CONFIG.KIND[k]+'</option>';}.bind(this)).join("")+'</select>'+
+    '<select id="f-sort" style="max-width:170px">'+[["sev","Tri sévérité"],["year","Année ↓"],["alpha","A → Z"],["src","Source"],["cost","Coût ↓"]].map(function(o){return '<option value="'+o[0]+'" '+(this.filt.sort===o[0]?"selected":"")+'>'+o[1]+'</option>';}.bind(this)).join("")+'</select></div>'+
+    '<div class="row" style="margin-top:.5rem"><span class="mut">Sévérité</span><div class="seg" id="sev">'+
+    Object.keys(CONFIG.SEV).map(function(k){return '<button data-s="'+k+'" aria-pressed="'+(this.filt.sev.indexOf(k)>=0)+'"><span class="sev s-'+k+'"></span>'+CONFIG.SEV[k].n+'</button>';}.bind(this)).join("")+'</div>'+
+    '<label class="row" style="text-transform:none;letter-spacing:0;font-size:.8rem;color:var(--ink2);margin:0"><input type="checkbox" id="f-done" '+(this.filt.done?"checked":"")+'> Inclure les traitées</label></div>'+
+    '<div class="row" style="margin-top:.5rem"><span class="mut">Domaines</span>'+
+    DATA.ORGANS.map(function(o){var on=this.filt.organs.indexOf(o[0])>=0;
+      return '<button class="btn sm '+(on?"":"ghost")+'" data-a="organ" data-o="'+o[0]+'" style="'+(on?"background:"+o[3]+";color:#04121f":"")+'">'+o[2]+' '+o[1]+'</button>';}.bind(this)).join("")+
+    (this.filt.organs.length?'<button class="btn sm ghost" data-a="organ-clear">✕ Tous</button>':'')+'</div></div>'+
+    '<div id="list">'+this.cardList(cards)+'</div>'+this.seaDock();
+  },
+
+  catalog:function(){
+    var q=DATA.norm(this.filt.q||""),reg=this.filt.region||"";
+    var list=DATA.ENGINES.filter(function(e){
+      if(reg&&e.region!==reg)return false;
+      if(!q)return true;
+      return DATA.norm(e.brandName+" "+e.modelName+" "+e.label+" "+e.code+" "+e.fuel+" "+e.seg).indexOf(q)>=0;
+    });
+    var page=list.slice(this.page*CONFIG.PAGE,(this.page+1)*CONFIG.PAGE),pages=Math.max(1,Math.ceil(list.length/CONFIG.PAGE));
+    return '<div class="card hero"><div class="row"><h1>🚗 Catalogue motorisations</h1><div class="sp"></div>'+
+    '<span class="pill">'+nf(list.length)+' / '+nf(DATA.ENGINES.length)+' motorisations</span></div>'+
+    '<div class="row" style="margin-top:.6rem"><input id="q" value="'+esc(this.filt.q)+'" placeholder="Marque, modèle, code moteur, énergie… (sans accent)" style="flex:1;min-width:240px" autocomplete="off">'+
+    '<select id="f-region" style="max-width:200px"><option value="">Toutes régions</option>'+
+    Object.keys(DATA.REGIONS).map(function(k){return '<option value="'+k+'" '+(reg===k?"selected":"")+'>'+DATA.REGIONS[k].flag+' '+DATA.REGIONS[k].n+'</option>';}).join("")+'</select></div>'+
+    '<div class="row" style="margin-top:.5rem">'+Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];
+      var n=DATA.ENGINES.filter(function(e){return e.region===k;}).length;
+      return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+' · '+n+'</span>';}).join("")+'</div></div>'+
+    '<div class="card"><div class="scroll"><table><thead><tr><th>Marque</th><th>Modèle</th><th>Motorisation</th><th>Énergie</th><th>Puissance</th><th>Code</th><th>Distribution</th><th>Années</th></tr></thead><tbody>'+
+    page.map(function(e){var r=DATA.REGIONS[e.region];
+      return '<tr class="hit" data-a="load-eng" data-key="'+esc(e.key)+'"><td><span style="color:'+r.c+'">'+r.flag+'</span> '+esc(e.brandName)+'</td>'+
+      '<td>'+esc(e.modelName)+'<div class="tiny">'+esc(e.seg)+'</div></td><td>'+esc(e.label)+'<div class="tiny">'+esc(e.tech)+'</div></td>'+
+      '<td><span class="tag g">'+esc(e.fuel)+'</span></td><td><b>'+e.hp+' ch</b><div class="tiny">'+e.kw+' kW'+(e.nm?' · '+e.nm+' N·m':'')+'</div></td>'+
+      '<td><span class="code">'+esc(e.code)+'</span></td><td><span class="tag v">'+esc(e.dist)+'</span></td><td>'+e.y0+'–'+e.y1+'</td></tr>';}).join("")+
+    '</tbody></table></div>'+
+    (pages>1?'<div class="row" style="justify-content:center;margin-top:.8rem"><button class="btn sm ghost" data-a="prev" '+(this.page===0?"disabled":"")+'>◀</button>'+
+    '<span class="mut">Page '+(this.page+1)+' / '+pages+'</span><button class="btn sm ghost" data-a="next" '+(this.page>=pages-1?"disabled":"")+'>▶</button></div>':'')+
+    '</div>'+this.seaDock();
+  },
+
+  dtcView:function(code){
+    var d=Engine.dtcInfo(code);
+    var page=d.related.slice(this.page*CONFIG.PAGE,(this.page+1)*CONFIG.PAGE),pages=Math.max(1,Math.ceil(d.related.length/CONFIG.PAGE));
+    return '<div class="card hero"><div class="row"><h1><span class="code">'+esc(d.code)+'</span></h1><div class="sp"></div>'+
+    '<button class="btn sm ghost" data-a="nav" data-v="faults">← Toutes les fiches</button></div>'+
+    (d.known?'<h2 style="margin-top:.4rem">'+esc(d.label)+'</h2>'+
+    '<div class="grid g2" style="margin-top:.6rem"><div class="card" style="margin:0"><h3>🔧 Causes probables</h3><p style="font-size:.88rem;margin-top:.3rem">'+esc(d.causes)+'</p></div>'+
+    '<div class="card" style="margin:0"><h3>🩺 Contrôle recommandé</h3><p style="font-size:.88rem;margin-top:.3rem">'+esc(d.check)+'</p></div></div>'
+    :'<p class="mut" style="margin-top:.5rem">Code absent du dictionnaire local. Consultez OBD-Codes ou la documentation constructeur.</p>')+
+    '<p class="mut" style="margin-top:.6rem">'+nf(d.related.length)+' fiche(s) corrélée(s) à ce code.</p></div>'+
+    (page.length?'<div class="card">'+page.map(this.card).join("")+
+    (pages>1?'<div class="row" style="justify-content:center;margin-top:.8rem"><button class="btn sm ghost" data-a="prev" '+(this.page===0?"disabled":"")+'>◀</button><span class="mut">Page '+(this.page+1)+' / '+pages+'</span><button class="btn sm ghost" data-a="next" '+(this.page>=pages-1?"disabled":"")+'>▶</button></div>':'')+'</div>'
+    :'<div class="card empty"><div class="ico">🔎</div><p>Aucune fiche liée à ce code pour le moment.</p></div>');
+  },
+
+  importView:function(){
+    if(!admin())return '<div class="card empty"><div class="ico">🔒</div><p>Import réservé à l\'administrateur.</p></div>';
+    var hist=Store.read(CONFIG.K.hist,[]);
+    return '<div class="card hero"><h1>📥 Import massif multi-format</h1>'+
+    '<p class="mut">Marques, modèles, motorisations, puissances, pannes, campagnes, TSB, DTC — JSON, CSV, TSV, XML ou constantes JS. Fusion sans doublons par identifiant.</p>'+
+    '<div class="drop" id="drop" tabindex="0" role="button" aria-label="Déposer ou choisir un fichier">'+
+    '<input type="file" id="file" accept=".json,.csv,.tsv,.txt,.xml,.js,application/json,text/csv,text/xml" hidden>'+
+    '<div class="ico">📁</div><div><b>Déposez un fichier ici</b> — ou cliquez pour parcourir</div>'+
+    '<div class="mut">.json · .csv · .tsv · .xml · .js</div></div>'+
+    '<div class="row" style="margin-top:.7rem"><button class="btn ghost sm" data-a="template">⬇️ Gabarit JSON complet</button>'+
+    '<button class="btn ghost sm" data-a="export-json">⬇️ Exporter toute la base</button></div>'+
+    '<div id="imp-out" style="margin-top:.7rem"></div></div>'+
+    '<div class="card"><h2>📜 Historique ('+hist.length+')</h2>'+
+    (hist.length?'<div class="scroll" style="margin-top:.5rem"><table><thead><tr><th>Date</th><th>Fichier</th><th>Format</th><th>Ajouts</th><th>Fusions</th></tr></thead><tbody>'+
+    hist.map(function(h){return '<tr><td class="mut">'+new Date(h.at).toLocaleString("fr-FR")+'</td><td>'+esc(h.file)+'</td>'+
+    '<td><span class="tag c">'+esc(h.format)+'</span></td><td><b>+'+h.added+'</b></td><td>'+h.merged+'</td></tr>';}).join("")+'</tbody></table></div>'
+    :'<p class="mut">Aucun import effectué.</p>')+'</div>'+
+    '<div class="card"><h2>📋 Formats acceptés</h2>'+
+    '<details><summary>Base complète (objet multi-clés)</summary><pre class="fmt">{\n  "brands":  [{ "name":"Renault", "region":"fr" }],\n  "models":  [{ "brand":"Renault", "model":"Clio V", "y0":2019 }],\n  "engines": [{ "brand":"Renault", "model":"Clio V", "engine":"1.0 TCe", "energy":"Essence", "power":90 }],\n  "faults":  [{ "code":"P0300", "title":"Ratés d\'allumage", "severity":3,\n                "symptoms":["Ratés","Voyant moteur"], "proto":["Contrôle bougies","Compression"],\n                "brands":["Renault"], "organs":["allu"] }],\n  "recalls": [{ "id":"R-2026-01", "brands":["Dacia"], "models":["Spring"],\n                "title":"Freinage", "risk":"Distance allongée", "fix":"MAJ logiciel" }],\n  "tsb":     [{ "id":"T-2026-01", "brands":["Peugeot"], "engines":["1.5 bluehdi"],\n                "title":"Chaîne 7 mm", "fix":"Chaîne 8 mm", "dtc":["P0016"] }]\n}</pre></details>'+
+    '<details><summary>Tableau simple (type auto-détecté)</summary><pre class="fmt">[\n  { "brand":"Peugeot", "model":"208 II", "engine":"1.2 PureTech", "energy":"Essence", "power":100 },\n  { "brand":"Peugeot", "model":"208 II", "engine":"e-208", "energy":"Électrique", "power":136 }\n]</pre></details>'+
+    '<details><summary>CSV avec en-têtes</summary><pre class="fmt">brand,model,engine,energy,power\nRenault,Clio V,1.0 TCe,Essence,90\nRenault,Clio V,1.5 Blue dCi,Diesel,115\nDacia,Spring,Électrique,Électrique,65</pre></details>'+
+    '<p class="mut" style="margin-top:.6rem">Alias acceptés : marque/brand, modele/model, motorisation/engine, puissance/power, energie/fuel, dtc/code, titre/title, risque/risk, solution/fix, protocole/proto…</p></div>'+
+    this.seaDock();
+  },
+
+  adminView:function(){
+    if(!admin())return '<div class="card empty"><div class="ico">🔒</div><p>Administration réservée à l\'administrateur.</p></div>';
+    var tabs=[["lots","⚡ Lots 20 000"],["tiers","👥 Tiers & demandes"],["data","🗄 Données"],["audit","📜 Audit"]];
+    return '<div class="card hero"><div class="row"><h1>🛠 Administration</h1><div class="sp"></div>'+
+    '<span class="pill admin">Session administrateur</span></div>'+
+    '<div class="seg" style="margin-top:.6rem">'+tabs.map(function(t){return '<button data-a="atab" data-t="'+t[0]+'" aria-pressed="'+(this.adminTab===t[0])+'">'+t[1]+'</button>';}.bind(this)).join("")+'</div></div>'+
+    '<div id="admin-body"></div>'+this.seaDock();
+  },
+  renderAdminBody:function(){
+    var el=$("#admin-body");if(!el)return;
+    var st=Engine.stats(),meta=Store.read(CONFIG.K.meta,{batches:0,next:0});
+    if(this.adminTab==="lots"){
+      el.innerHTML='<div class="card"><h2>⚡ Génération par lots de 20 000 fiches</h2>'+
+      '<p class="mut">Chaque lot étend la base corrélée : motorisation réelle × organe × mode de défaillance, avec DTC liés, symptômes, protocole de remise en état, pièces, temps et coût. Les fiches sont persistées en IndexedDB et survivent hors ligne.</p>'+
+      '<div class="grid g3" style="margin-top:.7rem">'+
+      '<div class="card stat" style="margin:0"><b>'+nf(st.total)+'</b><span>Fiches en base</span
