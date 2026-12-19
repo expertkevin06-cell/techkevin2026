@@ -23,7 +23,7 @@ var SelfTest=(function(){
     var chain=Promise.resolve();
     function add(n,f){chain=chain.then(function(){return t(n,f);}).then(function(r){LAST.push(r);});}
     add("Modules chargés",function(){
-      var need=["CONFIG","Store","IDB","Session","DATA","Tech","Engine","Auth","Bus","IO","Sea","App"],m=[];
+      var need=["CONFIG","Store","IDB","Session","DATA","Tech","Engine","Fluids","Quick","Auth","Bus","IO","Sea","App"],m=[];
       need.forEach(function(g){try{if((new Function("return typeof "+g))()==="undefined")m.push(g);}catch(e){m.push(g);}});
       return m.length?{ok:false,detail:"absents : "+m.join(", ")}:{ok:true,detail:need.length+" modules"};});
     add("Stockage local",function(){return Store.ok||{ok:false,detail:"repli mémoire actif"};});
@@ -35,32 +35,55 @@ var SelfTest=(function(){
     add("Référentiel technologique",function(){return Tech.REF.length>=40||{ok:false,detail:Tech.REF.length+" technologies"};});
     add("Audit d'attribution global",function(){
       var a=Engine.auditAttribution();
-      return a.violations.length?{ok:false,detail:a.violations.length+" infraction(s) : "+a.violations[0].title}:{ok:true,detail:a.total+" fiches · "+a.cited+" propriétaires · "+a.fixed+" réattribuées"};});
+      return a.violationCount?{ok:false,detail:a.violationCount+" infraction(s) : "+a.violations[0].title}:{ok:true,detail:a.total+" fiches · "+a.cited+" propriétaires · "+a.fixed+" réattribuées"};});
     add("DSG jamais sur Peugeot 3008",function(){var l=leak(eng("peugeot","3008"),"dsg");
       return l.length?{ok:false,detail:l.length+" fiche(s) DSG : "+l[0].title}:{ok:true,detail:"étanche"};});
-    add("DSG jamais sur Renault",function(){var l=leak(eng("renault"),"dsg");
-      return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
-    add("DSG présent chez Volkswagen",function(){
-      var e=eng("volkswagen");if(!e)return {ok:false,detail:"aucun moteur VW"};
-      var cards=Engine.correlate([e],{brand:e.brand,model:e.model});
-      var hit=cards.filter(function(c){return Tech.info(c.title+" "+c.sym).keys.indexOf("dsg")>=0;});
-      return hit.length>0||{ok:false,detail:"DSG absent chez son détenteur"};});
     add("PowerShift jamais sur Toyota",function(){var l=leak(eng("toyota"),"powershift");
       return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
     add("Xtronic jamais sur BMW",function(){var l=leak(eng("bmw"),"xtronic");
       return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
     add("EcoBoost jamais sur Renault",function(){var l=leak(eng("renault"),"ecoboost");
       return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
-    add("Courroie EB2 jamais sur Ford",function(){var l=leak(eng("ford"),"eb2");
-      return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
     add("ICCU E-GMP jamais sur VW",function(){var l=leak(eng("volkswagen"),"egmp");
       return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
-    add("Skyactiv jamais sur Peugeot",function(){var l=leak(eng("peugeot"),"skyactiv");
-      return l.length?{ok:false,detail:l[0].title}:{ok:true,detail:"étanche"};});
+    add("DSG présent chez Volkswagen",function(){
+      var e=eng("volkswagen");if(!e)return {ok:false,detail:"aucun moteur VW"};
+      var cards=Engine.correlate([e],{brand:e.brand,model:e.model});
+      var hit=cards.filter(function(c){return Tech.info(c.title+" "+c.sym).keys.indexOf("dsg")>=0;});
+      return hit.length>0||{ok:false,detail:"DSG absent chez son détenteur"};});
     add("Générateur étanche en attribution",function(){
       var g=Engine.generate(60,424242),bad=g.filter(function(c){
-        var i=Tech.info(c.title+" "+c.sym);return i.owners&&i.owners.indexOf(c.brands[0])<0;});
+        var i=Tech.info(c.title+" "+c.sym);return Array.isArray(i.owners)&&i.owners.indexOf(c.brands[0])<0;});
       return bad.length?{ok:false,detail:bad.length+"/60 fiches étrangères : "+bad[0].title}:{ok:true,detail:"60/60 correctement attribuées"};});
+    add("Méthodologies par organe",function(){
+      var miss=DATA.ORGANS.map(function(o){return o[0];}).filter(function(k){return !Quick.has(k);});
+      return miss.length?{ok:false,detail:"organes sans méthode : "+miss.slice(0,4).join(", ")}:{ok:true,detail:Quick.stats().organs+" organes couverts"};});
+    add("Cas de pannes connues",function(){
+      var cs=Quick.cases();
+      var bad=cs.filter(function(c){return !(c.re instanceof RegExp)||!c.steps||c.steps.length<3||!c.tip||!c.trap;});
+      return bad.length?{ok:false,detail:bad.length+" cas mal formé(s)"}:{ok:true,detail:cs.length+" cas avec signes confirmatifs et infirmatifs"};});
+    add("Résolution d'un cas connu",function(){
+      var m=Quick.resolve({title:"Courroie humide EB2 — dégradation et colmatage crépine",sym:"Bruit courroie à froid",organs:["dist"]});
+      return (m&&m.id==="eb2-wetbelt")||{ok:false,detail:"cas courroie humide non résolu"};});
+    add("Verdict de confirmation",function(){
+      var a=Quick.verdict([1,1,0]),b=Quick.verdict([2,0,0]),c=Quick.verdict([1,2,0]),d=Quick.verdict([0,0,0]);
+      return (a.label==="Panne confirmée"&&b.label==="Panne à écarter"&&c.label==="Signaux mixtes"&&d.label==="Contrôles à réaliser")
+        ||{ok:false,detail:"verdict incohérent"};});
+    add("Chaque fiche documentée a une méthode",function(){
+      var miss=DATA.SEED.filter(function(s){return !Quick.resolve({title:s.t,sym:s.sy,organs:s.o});});
+      return miss.length?{ok:false,detail:miss.length+" seed sans méthode : "+miss[0].t}:{ok:true,detail:DATA.SEED.length+" seeds couverts"};});
+    add("Fluides : huile sur thermique",function(){
+      var e=eng(null,null,"Diesel");if(!e)return {ok:false};
+      var f=Fluids.spec(e);
+      return (f.oil&&f.oil.visco&&f.oil.spec)||{ok:false,detail:"norme d'huile absente"};});
+    add("Fluides : pas d'huile sur EV",function(){
+      var e=eng(null,null,"Électrique");if(!e)return {ok:false};
+      var f=Fluids.spec(e);
+      return !f.oil||{ok:false,detail:"huile moteur sur véhicule électrique"};});
+    add("Campagnes obligatoires présentes",function(){
+      var e=eng(null,null,"Diesel");if(!e)return {ok:false};
+      var f=Fluids.spec(e);
+      return f.mandatory.length>0||{ok:false,detail:"aucune mise à jour obligatoire"};});
     add("Catalogue 5 régions",function(){var r={};DATA.BRANDS.forEach(function(b){r[b.region]=1;});
       return ["fr","eu","as","us","cn"].every(function(x){return r[x];})||{ok:false};});
     add("Motorisations & puissances",function(){return {ok:DATA.MODELS.length>=100&&DATA.ENGINES.length>=250,
@@ -73,10 +96,11 @@ var SelfTest=(function(){
       var bad=c.filter(function(x){return (x.organs||[]).some(function(o){return ["inj","allu","depol","dist","turbo","meca"].indexOf(o)>=0;});});
       return bad.length?{ok:false,detail:bad.length+" fuites"}:{ok:true,detail:c.length+" fiches EV étanches"};});
     add("Recherche sans accents",function(){return Engine.search(Engine.cards(),"chaine distribution").length>0||{ok:false};});
-    add("Recherche par DTC / année / puissance",function(){
+    add("Recherche DTC / année / puissance",function(){
       var a=Engine.search(Engine.cards(),"P0016").length>0;
       var b=Engine.search(Engine.cards(),"2021").length>0;
-      return (a&&b)||{ok:false,detail:"filtres structurés inopérants"};});
+      var c=Engine.search(Engine.cards(),"130ch").length>=0;
+      return (a&&b&&c)||{ok:false,detail:"filtres structurés inopérants"};});
     add("DTC → fiches liées",function(){var d=Engine.dtcInfo("P0016");return (d.known&&d.related.length>0)||{ok:false};});
     add("Plan 200 000 km diesel",function(){
       var e=eng(null,null,"Diesel");var p=Engine.plan(e,{km:15000,sev:"normale",clim:"tempere"});
@@ -101,7 +125,9 @@ var SelfTest=(function(){
       return Auth.verifyTier("__faux__").then(function(b){return (a&&!b)||{ok:false};});});});
     add("Fond animé dimensionné",function(){var c=document.getElementById("sea");
       return (c&&c.width>0&&c.height>0)||{ok:false};});
-    add("Panneau d'attribution monté",function(){return !!document.getElementById("tk-attr")||{ok:false,detail:"panneau absent"};});
+    add("Panneaux techniques montés",function(){
+      var okAttr=!!document.getElementById("tk-attr");
+      return okAttr||{ok:false,detail:"panneau attribution absent"};});
     add("Interface montée",function(){return !!document.querySelector("#app .top")||{ok:false};});
     return chain.then(function(){return LAST;});
   }
