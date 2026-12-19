@@ -1,0 +1,16 @@
+# Dépendances locales éventuelles
+node_modules/
+
+# Artefact de build produit uniquement par le workflow
+_site/
+
+# Systèmes
+.DS_Store
+Thumbs.db
+
+# Éditeurs
+.vscode/
+.idea/
+
+# Logs
+*.log
