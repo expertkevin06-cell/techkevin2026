@@ -48,7 +48,7 @@ var App={
     this.notes=Store.read(CONFIG.K.notes,{})||{};
     this.views=Store.read("tk26.views",[])||[];
     Auth.init().then(function(){
-      /* Session toujours volatile : le mot de passe est exigé à chaque lancement. */
+      /* Session toujours volatile : mot de passe exigé à chaque lancement. */
       return Promise.resolve();
     }).then(function(){
       self.route();self.startPoll();
@@ -143,6 +143,11 @@ var App={
     this.net();this.bind();
   },
 
+  /* ─────────── ÉCRAN DE CONNEXION ───────────
+     Le mot de passe doit être SAISI : champs verrouillés en lecture seule
+     jusqu'au focus, pré-remplissage vidé, champs leurres pour absorber les
+     gestionnaires de mots de passe, et refus de toute soumission sans
+     frappe humaine détectée. */
   login:function(){
     var self=this,app=$("#app");
     function rn(){return "f"+Math.random().toString(36).slice(2,9);}
@@ -150,19 +155,21 @@ var App={
     var regs=Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];
       return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+'</span>';}).join("");
     app.innerHTML='<main style="max-width:520px;padding-top:5vh">'+
+    '<input type="text" name="tk_leurre_u" autocomplete="username" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">'+
+    '<input type="password" name="tk_leurre_p" autocomplete="current-password" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">'+
     '<div class="card hero" style="text-align:center"><div style="font-size:2.6rem;color:var(--cyan)">⚙</div>'+
     '<h1 style="font-size:1.6rem">Tech<span style="color:var(--cyan)">Kevin2026</span></h1>'+
     '<p class="mut">Banc de diagnostic expert · '+CONFIG.Y0+'–'+CONFIG.Y1+'<br>'+
     nf(DATA.BRANDS.length)+' marques · '+nf(DATA.MODELS.length)+' modèles · '+nf(DATA.ENGINES.length)+' motorisations réelles</p>'+
     '<div class="row" style="justify-content:center;margin-top:.6rem">'+regs+'</div></div>'+
-    '<div class="card" style="border-color:#7a5a12"><div class="row"><span class="pill admin">🔐 Session volatile</span></div>'+
-    '<p class="mut" style="margin-top:.4rem">Le mot de passe est exigé <b>à chaque lancement</b> de l\'application, pour l\'administrateur comme pour les tiers. Aucune session, aucun jeton ni aucune empreinte de connexion n\'est conservé sur cet appareil.</p></div>'+
+    '<div class="card" style="border-color:#7a5a12"><div class="row"><span class="pill admin">🔐 Authentification obligatoire</span></div>'+
+    '<p class="mut" style="margin-top:.4rem">Le mot de passe est exigé <b>à chaque lancement</b>, sur tous les navigateurs. Aucune session n\'est mémorisée et le remplissage automatique est désactivé : la saisie manuelle est requise.</p></div>'+
     '<div class="card"><h2>🔑 Administrateur</h2><p class="mut">Accès total : lots 20 000, import, exports, réglages, gestion des tiers. La base massive est sauvegardée localement sur cet appareil.</p>'+
-    '<label>Mot de passe administrateur</label><input id="ap" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="••••••••" spellcheck="false">'+
+    '<label>Mot de passe administrateur</label><input id="ap" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="Saisir le mot de passe" spellcheck="false">'+
     '<button class="btn blk" id="la" style="margin-top:.6rem">Ouvrir la session administrateur</button><div id="ea"></div></div>'+
     '<div class="card"><h2>👁 Tiers — consultation stricte</h2>'+
     '<p class="mut">Lecture à l\'écran : recherche, corrélation, protocoles, plans d\'entretien. <b style="color:var(--amber)">Aucun import, aucun export, aucune copie, aucun téléchargement, aucune installation, aucune sauvegarde locale.</b></p>'+
-    '<label>Mot de passe tiers</label><input id="tp" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="Mot de passe tiers" spellcheck="false">'+
+    '<label>Mot de passe tiers</label><input id="tp" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="Saisir le mot de passe" spellcheck="false">'+
     '<button class="btn ghost blk" id="lt" style="margin-top:.6rem">Entrer en consultation</button><div id="et"></div>'+
     '<hr style="border-color:var(--line);margin:1rem 0"><label>Code d\'accès nominatif</label>'+
     '<input id="tc" name="'+rn()+'" autocomplete="off" placeholder="TIER-XXXXXX" style="text-transform:uppercase">'+
@@ -172,8 +179,34 @@ var App={
     '<button class="btn sm ghost" data-a="install">📥 Installer l\'application</button>'+
     '<button class="btn sm ghost" data-a="purge">🧹 Purger le cache</button></div></main>';
     this.net();
+
     function wipe(){["ap","tp","tc"].forEach(function(i){var e=document.getElementById(i);if(e){e.value="";e.setAttribute("value","");}});}
-    wipe();setTimeout(wipe,150);setTimeout(wipe,600);
+    wipe();setTimeout(wipe,120);setTimeout(wipe,400);setTimeout(wipe,900);
+
+    /* Verrou anti-autofill + exigence de frappe manuelle. */
+    function secure(inputId,btnId,errId,label){
+      var el=document.getElementById(inputId),btn=document.getElementById(btnId),box=document.getElementById(errId);
+      if(!el||!btn)return;
+      el.__tkTyped=false;
+      el.setAttribute("readonly","readonly");
+      el.addEventListener("focus",function(){el.removeAttribute("readonly");});
+      el.addEventListener("input",function(){el.__tkTyped=true;});
+      [0,80,300,800].forEach(function(ms){
+        setTimeout(function(){if(document.activeElement!==el)el.value="";},ms);
+      });
+      var orig=btn.onclick;
+      btn.onclick=function(ev){
+        if(!el.__tkTyped||!el.value){
+          if(ev)ev.preventDefault();
+          if(box)box.innerHTML='<div class="mut" style="color:var(--amber);margin-top:.4rem">⌨ Saisie manuelle requise : '+label+' (le remplissage automatique est désactivé).</div>';
+          el.focus();
+          return;
+        }
+        if(box)box.innerHTML="";
+        if(orig)orig(ev);
+      };
+    }
+
     function enter(ok,box,okMsg){
       if(!ok){box.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Mot de passe ou code incorrect.</div>';return;}
       if(!Session.get()){box.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Session refusée. Réessayez.</div>';return;}
@@ -181,6 +214,7 @@ var App={
       nav("#/bench");
       setTimeout(function(){if(!document.querySelector("#app .top"))self.route();},120);
     }
+
     $("#la").onclick=function(){
       var b=$("#ea");b.innerHTML='<div class="mut" style="margin-top:.4rem">Vérification…</div>';
       Auth.loginAdmin($("#ap").value,false).then(function(ok){enter(ok,b,"Session administrateur ouverte (volatile)");})
@@ -196,6 +230,11 @@ var App={
     $("#lc").onclick=function(){enter(Auth.loginCode($("#tc").value),$("#ec"),"Accès par code validé (volatile)");};
     $("#tc").onkeydown=function(e){if(e.key==="Enter")$("#lc").click();};
     $("#rq").onclick=function(){self.requestModal();};
+
+    secure("ap","la","ea","mot de passe administrateur");
+    secure("tp","lt","et","mot de passe tiers");
+    secure("tc","lc","ec","code d'accès");
+
     this.bind();
   },
 
@@ -736,7 +775,7 @@ var App={
     }
     if(this.adminTab==="data"){
       el.innerHTML='<div class="card"><h2>🗄 Données & sauvegarde locale</h2>'+
-      '<p class="mut">La base massive (lots, imports, réattributions) est sauvegardée localement uniquement pour les sessions administrateur. Les sessions tiers ne lisent ni n\'écrivent jamais ces données. La session de connexion, elle, reste toujours volatile.</p>'+
+      '<p class="mut">La base massive (lots, imports, réattributions) est sauvegardée localement uniquement pour les sessions administrateur. Les sessions tiers ne lisent ni n\'écrivent jamais ces données. La session de connexion reste toujours volatile.</p>'+
       '<div class="row" style="margin-top:.7rem"><button class="btn" data-a="export-json">⬇️ Export JSON complet</button>'+
       '<button class="btn ghost" data-a="csv">⬇️ Export CSV fiches</button>'+
       '<button class="btn ghost" data-a="template">⬇️ Gabarit d\'import</button>'+
@@ -826,7 +865,7 @@ var App={
     '<div class="card stat" style="margin:0"><b>'+nf(Engine.stats().total)+'</b><span>Fiches</span></div>'+
     '<div class="card stat" style="margin:0"><b>'+nf(DATA.ENGINES.length)+'</b><span>Motorisations</span></div>'+
     '<div class="card stat" style="margin:0"><b>'+nf(Object.keys(DATA.DTC).length)+'</b><span>Codes DTC</span></div></div>'+
-    '<p class="mut" style="margin-top:.5rem">Rôle : '+(Session.role()||"aucun")+' · session : volatile (mot de passe à chaque lancement) · persistance base : '+(ss.persistent?"active (admin)":"désactivée")+' · IndexedDB base massive : '+(IDB.gated("cards")?"verrouillée (tiers)":(IDB.available()?"active":"indisponible"))+' · version '+CONFIG.VERSION+'</p></div>';
+    '<p class="mut" style="margin-top:.5rem">Rôle : '+(Session.role()||"aucun")+' · session : volatile (mot de passe à chaque lancement) · persistance base : '+(ss.persistent?"active (admin)":"désactivée")+' · IndexedDB base massive : '+(IDB.gated("cards")?"verrouillée (tiers)":(IDB.available()?"active":"indisponible"))+' · build '+ (window.__TK_BUILD||CONFIG.VERSION) +'</p></div>';
   },
 
   bind:function(){
