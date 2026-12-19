@@ -6,7 +6,9 @@
    · Pression d'huile moteur : minimale au ralenti à chaud et minimale à
      2 000 tr/min, en bar.
    Résolues par famille moteur (libellé + code + marque + énergie), avec
-     repli générique par architecture pour couvrir 100 % des thermiques.
+     replis génériques par architecture PUIS un repli ultime, afin que
+     100 % des motorisations thermiques — y compris hybrides, PHEV, MHEV
+     et architectures rares — aient toujours une référence affichable.
    Les véhicules électriques n'ont ni compression ni pression d'huile
      moteur : la référence devient celle du réducteur.
    ══════════════════════════════════════════════════════════════════════ */
@@ -18,7 +20,7 @@ var Specs = (function () {
     { id: "psa-eb2", n: "PSA EB2 PureTech (turbo DI, courroie humide)", re: /puretech|eb2/, comp: [12.5, 9.5, 1.5], oil: [1.0, 2.5], src: "PSA / Stellantis RT", note: "Mesurer bougies déposées, moteur chaud, batterie > 12,4 V ; un écart > 1,5 bar signe une fuite interne." },
     { id: "psa-ep6", n: "PSA EP6 / THP (turbo DI)", re: /ep6|thp|prince/, comp: [12.0, 9.0, 1.5], oil: [1.0, 2.5], src: "PSA RT", note: "Sensible à la calamine soupapes : une compression basse isolée oriente vers une soupape d'admission encrassée." },
     { id: "psa-dv5", n: "PSA DV5 / DW10 BlueHDi (CR)", re: /bluehdi|dv5|dw10|hdi/, comp: [30, 24, 2.0], oil: [1.2, 3.0], src: "PSA RT", note: "Si compression basse, tester à l'huile : remontée franche = segments, sans remontée = soupapes/joint." },
-    { id: "ren-tce", n: "Renault TCe / E-Tech essence (H4Dt, H5Ht, HR12)", re: /tce|e[ -]?tech|hr1|h5h|h4d|b4d/, comp: [12.5, 9.5, 1.5], oil: [0.9, 2.4], src: "Renault NT", note: "Contrôler la dilution d'huile avant lecture : un niveau haut fausse la pression à chaud." },
+    { id: "ren-tce", n: "Renault TCe / E-Tech essence (H4Dt, H5Ht, HR12)", re: /tce|e[ -]?tech|hr1|h5h|h4d|h4m|b4d/, comp: [12.5, 9.5, 1.5], oil: [0.9, 2.4], src: "Renault NT", note: "Contrôler la dilution d'huile avant lecture : un niveau haut fausse la pression à chaud." },
     { id: "ren-dci", n: "Renault dCi (K9K, M9R)", re: /dci|k9k|m9r/, comp: [29, 23, 2.0], oil: [1.2, 3.0], src: "Renault NT", note: "Injecteurs déposés, boucher les puits pour isoler une fuite de soupape d'un segment." },
     { id: "vag-tsi", n: "VAG TSI / TFSI (EA211, EA888)", re: /tsi|tfsi|ea888|ea211|dpc|dkz|dkr|chha|dnf/, comp: [13.0, 10.0, 1.5], oil: [1.2, 2.8], src: "VW / Audi RT", note: "Sur EA888, une compression basse multi-cylindres oriente vers la chaîne et le calage, pas les segments." },
     { id: "vag-tdi", n: "VAG TDI (EA288, EA897)", re: /tdi|ea288|ea897|dfg|dsu|dxr|den/, comp: [30, 24, 2.0], oil: [1.2, 3.0], src: "VW RT", note: "Vérifier le volet de départ à froid et le turbo avant de conclure à un défaut de compression." },
@@ -43,16 +45,18 @@ var Specs = (function () {
     { id: "fiat-die", n: "Fiat / Alfa MultiJet", re: /multijet|jtd|f1c/, comp: [29, 23, 2.0], oil: [1.2, 3.0], src: "Fiat eLearn", note: "Contrôler le régulateur de pression rail en parallèle de la compression." },
     { id: "alfa-gme", n: "Alfa / Maserati GME / V6", re: /gme|690t|940|netunno/, comp: [13.0, 10.0, 1.5], oil: [1.0, 2.8], src: "Alfa eLearn", note: "Quadrifoglio : mesurer cylindre par cylindre avec désactivation active coupée." },
     { id: "gm", n: "GM Ecotec / LT / dexos", re: /lt2|lsy|lgy|l87|lfv|ltg|b16|b20|ecotec/, comp: [12.5, 9.5, 1.5], oil: [1.0, 2.6], src: "GM SI", note: "Sur V8 LT, vérifier la gestion AFM/DFM : un cylindre désactivé fausse la mesure." },
-    { id: "porsche", n: "Porsche Boxer / V6 / V8", re: /ma1|ma2|ma17|ma22|ma23|ea839|ea825/, comp: [13.5, 10.5, 1.5], oil: [1.2, 3.0], src: "Porsche PIWIS", note: "Mesurer avec le système VarioCam Plus en position de repos, moteur à 90 °C." },
+    { id: "porsche", n: "Porsche Boxer / V6 / V8", re: /ma1|ma2|ma17|ma22|ma23|ea839|ea825/, comp: [13.5, 10.5, 1.5], oil: [1.2, 3.0], src: "Porsche PIWIS", note: "Mesurer avec le VarioCam Plus en position de repos, moteur à 90 °C." },
     { id: "cn-ess", n: "Constructeurs Chine essence turbo", re: /sqrf|sqre|sqrd|gw4|jlh|jlc|bhe|15t/, comp: [12.5, 9.5, 1.5], oil: [1.0, 2.5], src: "Manuel atelier constructeur", note: "Intervalles courts : croiser compression et état de l'huile à chaque révision." },
     { id: "cn-die", n: "Constructeurs Chine / Corée diesel", re: /d22|rz4|4jj|torres|rexton/, comp: [29, 23, 2.0], oil: [1.2, 3.0], src: "Manuel atelier constructeur", note: "Vérifier le FAP et l'EGR avant de conclure à un défaut mécanique." },
+    { id: "fb-hybride", n: "Hybride / PHEV / MHEV essence (cycle Atkinson ou Miller)", re: /hybride|hybrid|phev|mhev|hev/, comp: [13.5, 10.5, 1.5], oil: [1.0, 2.5], src: "Référence constructeur type hybride", note: "Cycle Atkinson/Miller : compression géométrique élevée ; mesurer moteur thermique démarré et chaud, batterie HV chargée." },
     { id: "fb-ess-turbo", n: "Essence turbo générique", re: /turbo/, comp: [12.5, 9.5, 1.5], oil: [1.0, 2.5], src: "Référence constructeur type", note: "Valeur type pour injection directe suralimentée ; confirmer à la RT du modèle." },
     { id: "fb-ess", n: "Essence atmosphérique générique", re: /essence|atmo/, comp: [11.5, 8.5, 1.5], oil: [0.8, 2.2], src: "Référence constructeur type", note: "Valeur type pour injection indirecte ou directe atmosphérique." },
-    { id: "fb-die", n: "Diesel générique", re: /diesel|cr\b/, comp: [29, 23, 2.0], oil: [1.2, 3.0], src: "Référence constructeur type", note: "Valeur type common-rail ; confirmer à la RT du modèle." }
+    { id: "fb-die", n: "Diesel générique", re: /diesel|cr\b/, comp: [29, 23, 2.0], oil: [1.2, 3.0], src: "Référence constructeur type", note: "Valeur type common-rail ; confirmer à la RT du modèle." },
+    { id: "fb-any", n: "Thermique générique (repli ultime)", re: /.*/, comp: [12.0, 9.0, 1.5], oil: [0.9, 2.4], src: "Référence constructeur type", note: "Repli universel : confirmer les valeurs exactes à la revue technique du modèle avant toute conclusion de défaut." }
   ];
 
   function hay(e) {
-    return norm(e.label + " " + e.code + " " + e.feed + " " + e.dist + " " + e.fuel + " " + e.brandName + " " + e.tech);
+    return norm(e.label + " " + e.code + " " + e.feed + " " + e.dist + " " + e.fuel + " " + e.brandName + " " + e.tech + " " + e.seg);
   }
   function pick(e) {
     var h = hay(e), brand = e.brand;
