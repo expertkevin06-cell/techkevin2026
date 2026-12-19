@@ -1,14 +1,15 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   SERVICE WORKER — cache tk26-v13
+   SERVICE WORKER — cache tk26-v14
    · Network-first strict pour le code, les pages, le manifeste et les
-     styles : aucun navigateur ne peut exécuter une version antérieure.
+     styles : aucun navigateur ni aucune APK ne peut exécuter une version
+     antérieure (qui contournerait le verrou d'authentification).
    · À l'installation, tous les caches antérieurs sont détruits.
    · Hors ligne : repli cache pour les assets, offline.html pour la
      navigation.
    ══════════════════════════════════════════════════════════════════════ */
-var CACHE = "tk26-v13";
-var BUILD = "5.5.0";
+var CACHE = "tk26-v14";
+var BUILD = "5.7.0";
 var ASSETS = ["./", "./index.html", "./offline.html", "./manifest.json", "./css/style.css",
   "./js/boot.js", "./js/config.js", "./js/store.js", "./js/data.js", "./js/catalog-plus.js",
   "./js/tech.js", "./js/engine.js", "./js/fluids.js", "./js/specs.js", "./js/quick.js",
@@ -47,6 +48,11 @@ self.addEventListener("message", function (e) {
   }
   if (e.data === "version") {
     if (e.source) e.source.postMessage({ cache: CACHE, build: BUILD });
+  }
+  if (e.data === "lock") {
+    self.clients.matchAll().then(function (cs) {
+      cs.forEach(function (cl) { cl.postMessage({ lock: true, build: BUILD }); });
+    });
   }
 });
 
