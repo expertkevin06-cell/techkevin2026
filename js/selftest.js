@@ -23,7 +23,7 @@ var SelfTest=(function(){
     var chain=Promise.resolve();
     function add(n,f){chain=chain.then(function(){return t(n,f);}).then(function(r){LAST.push(r);});}
     add("Modules chargés",function(){
-      var need=["CONFIG","Store","IDB","Session","DATA","Tech","Engine","Fluids","Quick","Auth","Bus","IO","Sea","App"],m=[];
+      var need=["CONFIG","Store","IDB","Session","DATA","Tech","Engine","Fluids","Specs","Quick","Auth","Bus","IO","Sea","App"],m=[];
       need.forEach(function(g){try{if((new Function("return typeof "+g))()==="undefined")m.push(g);}catch(e){m.push(g);}});
       return m.length?{ok:false,detail:"absents : "+m.join(", ")}:{ok:true,detail:need.length+" modules"};});
     add("Stockage local",function(){return Store.ok||{ok:false,detail:"repli mémoire actif"};});
@@ -55,6 +55,22 @@ var SelfTest=(function(){
       var g=Engine.generate(60,424242),bad=g.filter(function(c){
         var i=Tech.info(c.title+" "+c.sym);return Array.isArray(i.owners)&&i.owners.indexOf(c.brands[0])<0;});
       return bad.length?{ok:false,detail:bad.length+"/60 fiches étrangères : "+bad[0].title}:{ok:true,detail:"60/60 correctement attribuées"};});
+    add("Specs : compression sur tout thermique",function(){
+      var th=DATA.ENGINES.filter(function(e){return !e.ev;});
+      var miss=th.filter(function(e){var s=Specs.resolve(e);return !s||!s.comp||!s.oil;});
+      return miss.length?{ok:false,detail:miss.length+" thermiques sans specs : "+miss[0].brandName+" "+miss[0].label}:{ok:true,detail:th.length+" thermiques couverts"};});
+    add("Specs : valeurs cohérentes",function(){
+      var th=DATA.ENGINES.filter(function(e){return !e.ev;});
+      var bad=th.filter(function(e){var s=Specs.resolve(e);
+        return !s||!(s.comp.min<s.comp.theo)||!(s.oil.min2000>s.oil.idle)||!(s.comp.gap>0);});
+      return bad.length?{ok:false,detail:bad.length+" specs incohérentes : "+bad[0].label}:{ok:true,detail:"mini < théorique · 2000 tr/min > ralenti"};});
+    add("Specs : diesel au-dessus de l'essence",function(){
+      var d=Specs.resolve(eng(null,null,"Diesel")),g=Specs.resolve(eng("toyota","","Essence"))||Specs.resolve(eng(null,null,"Essence"));
+      return (d&&g&&d.comp.theo>g.comp.theo)||{ok:false,detail:"compression diesel non supérieure"};});
+    add("Specs : EV sans compression",function(){
+      var e=eng(null,null,"Électrique");if(!e)return {ok:false};
+      var s=Specs.resolve(e);
+      return (s&&s.comp===null&&s.oil===null&&!!s.reducer)||{ok:false,detail:"specs EV incohérentes"};});
     add("Méthodologies par organe",function(){
       var miss=DATA.ORGANS.map(function(o){return o[0];}).filter(function(k){return !Quick.has(k);});
       return miss.length?{ok:false,detail:"organes sans méthode : "+miss.slice(0,4).join(", ")}:{ok:true,detail:Quick.stats().organs+" organes couverts"};});
@@ -99,8 +115,7 @@ var SelfTest=(function(){
     add("Recherche DTC / année / puissance",function(){
       var a=Engine.search(Engine.cards(),"P0016").length>0;
       var b=Engine.search(Engine.cards(),"2021").length>0;
-      var c=Engine.search(Engine.cards(),"130ch").length>=0;
-      return (a&&b&&c)||{ok:false,detail:"filtres structurés inopérants"};});
+      return (a&&b)||{ok:false,detail:"filtres structurés inopérants"};});
     add("DTC → fiches liées",function(){var d=Engine.dtcInfo("P0016");return (d.known&&d.related.length>0)||{ok:false};});
     add("Plan 200 000 km diesel",function(){
       var e=eng(null,null,"Diesel");var p=Engine.plan(e,{km:15000,sev:"normale",clim:"tempere"});
@@ -126,8 +141,7 @@ var SelfTest=(function(){
     add("Fond animé dimensionné",function(){var c=document.getElementById("sea");
       return (c&&c.width>0&&c.height>0)||{ok:false};});
     add("Panneaux techniques montés",function(){
-      var okAttr=!!document.getElementById("tk-attr");
-      return okAttr||{ok:false,detail:"panneau attribution absent"};});
+      return !!document.getElementById("tk-attr")||{ok:false,detail:"panneau attribution absent"};});
     add("Interface montée",function(){return !!document.querySelector("#app .top")||{ok:false};});
     return chain.then(function(){return LAST;});
   }
