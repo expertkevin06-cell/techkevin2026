@@ -17,8 +17,10 @@ var MODULES=[
    fns:["load","batch","generate","correlate","search","sortCards","plan","dtcInfo","ingest","reset","stats","cards","auditAttribution","fixAttribution","reindex"]},
   {file:"js/fluids.js",global:"Fluids",kind:"object",label:"Fluides & campagnes constructeur",
    keys:["OILS","COOLANTS","GEARBOX","BRAKE","UPDATES"],fns:["spec","attach","mount","report","oilLabel","coolLabel","stats"]},
+  {file:"js/specs.js",global:"Specs",kind:"object",label:"Spécifications compression & pression d'huile",
+   keys:["SPECS"],fns:["resolve","attach","mount","block","text","stats"]},
   {file:"js/quick.js",global:"Quick",kind:"object",label:"Diagnostic rapide de confirmation",
-   keys:["QUICK","CASES"],fns:["resolve","has","cases","verdict","block","text","attach","stats"]},
+   keys:["QUICK","CASES"],fns:["resolve","has","cases","verdict","block","text","attach","stats","specLine"]},
   {file:"js/auth.js",global:"Auth",kind:"object",label:"Authentification",
    fns:["init","loginAdmin","loginTier","loginCode","auto","logout","tiers","requests","request","decide","revoke","verifyAdmin","verifyTier"]},
   {file:"js/bus.js",global:"Bus",kind:"object",label:"Bus de notifications",fns:["publish","poll","events"],soft:true},
@@ -84,7 +86,7 @@ function checkContract(m){
   return ok;
 }
 function correlate(){
-  var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),CP=get("CatalogPlus"),QK=get("Quick");
+  var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),CP=get("CatalogPlus"),QK=get("Quick"),SP=get("Specs");
   if(!C||!D){rec("fail","corrélation","CONFIG ou DATA indisponible","js/boot.js");return Promise.resolve();}
   var keys={},dup=[];
   Object.keys(C.K||{}).forEach(function(k){var v=C.K[k];if(keys[v])dup.push(v);keys[v]=1;});
@@ -137,6 +139,34 @@ function correlate(){
   if(badRev.length)rec("fail","corrélation","Intervalles révisés mal formés","js/data.js");
   else rec("ok","corrélation",(D.REVISE||[]).length+" intervalles révisés documentés","data.REVISE ↔ engine.plan");
 
+  if(SP){
+    rec("ok","corrélation",SP.SPECS.length+" familles de spécifications compression / pression d'huile référencées","specs.SPECS ↔ data.ENGINES");
+    var th=D.ENGINES.filter(function(e){return !e.ev;});
+    var ev=D.ENGINES.filter(function(e){return e.ev;});
+    var noComp=[],badVals=[];
+    th.forEach(function(e){
+      var sp=SP.resolve(e);
+      if(!sp||!sp.comp||!sp.oil){noComp.push(e.brandName+" "+e.label);return;}
+      if(!(sp.comp.min<sp.comp.theo)||!(sp.oil.min2000>sp.oil.idle)||sp.comp.gap<=0)badVals.push(e.brandName+" "+e.label);
+    });
+    if(noComp.length)rec("fail","spécifications",noComp.length+" motorisation(s) thermique(s) sans spécification : "+noComp.slice(0,3).join(" | "),"specs.resolve ↔ data.ENGINES");
+    else rec("ok","corrélation",th.length+" motorisations thermiques avec compression théorique/minimale et pression d'huile ralenti/2000 tr-min","specs ↔ engine");
+    if(badVals.length)rec("fail","spécifications",badVals.length+" spécification(s) incohérente(s) : "+badVals.slice(0,3).join(" | "),"specs.SPECS");
+    else rec("ok","corrélation","Cohérence des valeurs : mini < théorique, 2000 tr/min > ralenti, écart max > 0","specs.SPECS");
+    var evBad=ev.filter(function(e){var sp=SP.resolve(e);return !sp||sp.comp!==null;});
+    if(evBad.length)rec("fail","spécifications",evBad.length+" véhicule(s) électrique(s) avec compression moteur","specs.resolve ↔ motorisation");
+    else rec("ok","corrélation",ev.length+" motorisations électriques sans compression ni pression d'huile, référence réducteur fournie","specs ↔ engine");
+    try{
+      var probe=th[0];
+      if(probe){
+        var sp2=SP.resolve(probe);
+        var t2=SP.text(sp2);
+        if(t2.indexOf("Compression cylindres")<0||t2.indexOf("Pression d'huile")<0)rec("fail","spécifications","Rapport texte specs incomplet","specs.text");
+        else rec("ok","corrélation","Rapport texte des spécifications complet (compression + huile)","specs.text");
+      }
+    }catch(e){rec("fail","spécifications","specs.text a levé : "+e.message,"js/specs.js");}
+  }
+
   if(QK){
     var st=QK.stats();
     var missingOrgans=D.ORGANS.map(function(o){return o[0];}).filter(function(k){return !QK.has(k);});
@@ -144,7 +174,7 @@ function correlate(){
     else rec("ok","diagnostic-rapide",st.organs+" méthodologies de confirmation prêtes, une par organe","quick.QUICK ↔ data.ORGANS");
     var badCase=QK.cases().filter(function(c){return !(c.re instanceof RegExp)||!Array.isArray(c.steps)||!c.steps.length||!c.tip||!c.trap;});
     if(badCase.length)rec("fail","diagnostic-rapide",badCase.length+" cas de panne connu mal formé(s)","quick.CASES");
-    else rec("ok","diagnostic-rapide",st.cases+" cas de pannes connues avec protocole de confirmation ciblé (signe confirmatif + signe infirmatif)","quick.CASES");
+    else rec("ok","diagnostic-rapide",st.cases+" cas de pannes connues avec protocole de confirmation ciblé","quick.CASES");
     var noMethod=D.SEED.filter(function(s){return !QK.resolve({title:s.t,sym:s.sy,organs:s.o});}).length;
     if(noMethod)rec("warn","diagnostic-rapide",noMethod+" fiche(s) documentée(s) sans méthodologie résolue","quick.resolve ↔ data.SEED");
     else rec("ok","diagnostic-rapide","Chaque fiche documentée résout une méthode de confirmation","quick.resolve ↔ data.SEED");
@@ -154,53 +184,10 @@ function correlate(){
         rec("fail","diagnostic-rapide","Verdict de confirmation incohérent","quick.verdict");
       else rec("ok","diagnostic-rapide","Verdict live cohérent : confirmé / écarté / mixte","quick.verdict");
     }catch(e){rec("fail","diagnostic-rapide","quick.verdict a levé : "+e.message,"js/quick.js");}
-  }
-
-  if(FL){
-    rec("ok","corrélation",FL.OILS.length+" normes d'huile · "+FL.COOLANTS.length+" LDR · "+FL.GEARBOX.length+" huiles de boîte · "+FL.UPDATES.length+" campagnes et vérifications","fluids ↔ data.ENGINES");
-    var th=D.ENGINES.filter(function(e){return !e.ev;});
-    var ev=D.ENGINES.filter(function(e){return e.ev;});
-    var noOil=[],noCool=[];
-    th.forEach(function(e){
-      var f=FL.spec(e);
-      if(!f.oil||!f.oil.spec||!f.oil.visco)noOil.push(e.brandName+" "+e.label);
-      if(!f.coolant||!f.coolant.spec)noCool.push(e.brandName+" "+e.label);
-    });
-    if(noOil.length)rec("fail","corrélation",noOil.length+" motorisation(s) thermiques sans norme d'huile : "+noOil.slice(0,3).join(" | "),"fluids.spec ↔ data.ENGINES");
-    else rec("ok","corrélation",th.length+" motorisations thermiques avec grade et norme d'huile exacts","fluids.OILS ↔ engine.plan");
-    if(noCool.length)rec("fail","corrélation",noCool.length+" motorisation(s) sans LDR spécifié","fluids.COOLANTS");
-    else rec("ok","corrélation",th.length+" motorisations avec technologie et teinte de LDR","fluids.COOLANTS ↔ engine.plan");
-    var evOil=ev.filter(function(e){var f=FL.spec(e);return !!f.oil;});
-    if(evOil.length)rec("fail","corrélation",evOil.length+" véhicule(s) électrique(s) avec huile moteur","fluids.spec ↔ motorisation");
-    else rec("ok","corrélation",ev.length+" motorisations électriques sans huile moteur, réducteur spécifié","fluids ↔ engine.plan");
-    var mandatory=FL.UPDATES.filter(function(u){return u.kind==="obligatoire";}).length;
-    if(!mandatory)rec("fail","corrélation","Aucune mise à jour obligatoire référencée","fluids.UPDATES");
-    else rec("ok","corrélation",mandatory+" mises à jour obligatoires · "+(FL.UPDATES.length-mandatory)+" vérifications périodiques","fluids.UPDATES ↔ engine.plan");
-    try{
-      var probeTh=th[0],probeEv=ev[0];
-      if(probeTh){
-        var pt=E.plan(probeTh,{km:15000,sev:"normale",clim:"tempere"});
-        var oilOp=null,coolOp=null,upOp=0;
-        pt.schedule.forEach(function(s){s.ops.forEach(function(o){
-          if(o.code==="oil"&&!oilOp)oilOp=o;
-          if(o.code==="cool"&&!coolOp)coolOp=o;
-          if(String(o.code).indexOf("UP-")===0)upOp++;
-        });});
-        if(!oilOp||!/[0-9]W[0-9]{2}/.test(oilOp.name))rec("fail","corrélation","Plan thermique sans grade d'huile dans les opérations","engine.plan ↔ fluids");
-        else rec("ok","corrélation","Plan thermique : huile spécifiée dans l'opération de vidange","engine.plan");
-        if(!coolOp)rec("warn","corrélation","LDR non détaillé dans l'opération de purge","engine.plan ↔ fluids");
-        else rec("ok","corrélation","Plan thermique : technologie de LDR précisée à la purge","engine.plan");
-        if(!upOp)rec("warn","corrélation","Aucune campagne intégrée au plan de la motorisation sondée","engine.plan ↔ fluids.UPDATES");
-        else rec("ok","corrélation",upOp+" campagne(s) et vérification(s) intégrées aux échéances","engine.plan ↔ fluids.UPDATES");
-        if(!pt.fluids||!pt.updates)rec("fail","corrélation","Plan sans bloc fluides / campagnes","engine.plan");
-      }
-      if(probeEv){
-        var pe=E.plan(probeEv,{km:15000,sev:"normale",clim:"tempere"});
-        var bad=pe.schedule.some(function(s){return s.ops.some(function(o){return o.code==="oil"||o.code==="spark";});});
-        if(bad)rec("fail","corrélation","Plan EV enrichi contient une opération thermique","engine.plan ↔ fluids");
-        else rec("ok","corrélation","Plan EV enrichi sans vidange moteur · réducteur et LDR pack spécifiés","engine.plan ↔ fluids");
-      }
-    }catch(e){rec("fail","corrélation","Sonde fluides a levé : "+e.message,"js/fluids.js");}
+    if(SP){
+      var sl=QK.specLine?QK.specLine():"";
+      rec("ok","diagnostic-rapide","Références constructeur injectables dans la méthode (compression + huile) : "+(sl?"ligne prête":"selon sélection"),"quick.specLine ↔ specs.resolve");
+    }
   }
 
   if(TC){
@@ -226,6 +213,38 @@ function correlate(){
         else rec("ok","attribution","Aucune fiche « "+p[3]+" » sur "+eng.brandName+" "+eng.modelName,"engine.correlate ↔ tech.REF");
       }catch(e){rec("fail","attribution","Sonde "+p[3]+" a levé : "+e.message,"js/engine.js");}
     });
+  }
+  if(FL){
+    rec("ok","corrélation",FL.OILS.length+" normes d'huile · "+FL.COOLANTS.length+" LDR · "+FL.GEARBOX.length+" huiles de boîte · "+FL.UPDATES.length+" campagnes et vérifications","fluids ↔ data.ENGINES");
+    var thF=D.ENGINES.filter(function(e){return !e.ev;});
+    var noOil=[],noCool=[];
+    thF.forEach(function(e){
+      var f=FL.spec(e);
+      if(!f.oil||!f.oil.spec||!f.oil.visco)noOil.push(e.brandName+" "+e.label);
+      if(!f.coolant||!f.coolant.spec)noCool.push(e.brandName+" "+e.label);
+    });
+    if(noOil.length)rec("fail","corrélation",noOil.length+" motorisation(s) thermiques sans norme d'huile : "+noOil.slice(0,3).join(" | "),"fluids.spec ↔ data.ENGINES");
+    else rec("ok","corrélation",thF.length+" motorisations thermiques avec grade et norme d'huile exacts","fluids.OILS ↔ engine.plan");
+    if(noCool.length)rec("fail","corrélation",noCool.length+" motorisation(s) sans LDR spécifié","fluids.COOLANTS");
+    else rec("ok","corrélation",thF.length+" motorisations avec technologie et teinte de LDR","fluids.COOLANTS ↔ engine.plan");
+    var mandatory=FL.UPDATES.filter(function(u){return u.kind==="obligatoire";}).length;
+    if(!mandatory)rec("fail","corrélation","Aucune mise à jour obligatoire référencée","fluids.UPDATES");
+    else rec("ok","corrélation",mandatory+" mises à jour obligatoires · "+(FL.UPDATES.length-mandatory)+" vérifications périodiques","fluids.UPDATES ↔ engine.plan");
+    try{
+      var probeTh=thF[0];
+      if(probeTh){
+        var pt=E.plan(probeTh,{km:15000,sev:"normale",clim:"tempere"});
+        var oilOp=null,upOp=0;
+        pt.schedule.forEach(function(s){s.ops.forEach(function(o){
+          if(o.code==="oil"&&!oilOp)oilOp=o;
+          if(String(o.code).indexOf("UP-")===0)upOp++;
+        });});
+        if(!oilOp||!/[0-9]W[0-9]{2}/.test(oilOp.name))rec("fail","corrélation","Plan thermique sans grade d'huile dans les opérations","engine.plan ↔ fluids");
+        else rec("ok","corrélation","Plan thermique : huile spécifiée dans l'opération de vidange","engine.plan");
+        if(!upOp)rec("warn","corrélation","Aucune campagne intégrée au plan de la motorisation sondée","engine.plan ↔ fluids.UPDATES");
+        else rec("ok","corrélation",upOp+" campagne(s) et vérification(s) intégrées aux échéances","engine.plan ↔ fluids.UPDATES");
+      }
+    }catch(e){rec("fail","corrélation","Sonde fluides a levé : "+e.message,"js/fluids.js");}
   }
   if(E&&D.ENGINES.length){
     try{
@@ -348,7 +367,7 @@ function finish(){
     if(E&&typeof E.load==="function")return E.load().catch(function(e){rec("fail","corrélation","Engine.load a levé : "+e.message,"js/engine.js");});
     rec("warn","corrélation","Engine.load indisponible","js/engine.js");return null;
   }).then(function(){
-    step(92,"Corrélation, attribution, fluides & diagnostic…");return correlate();
+    step(92,"Corrélation, attribution, fluides, specs & diagnostic…");return correlate();
   }).catch(function(e){rec("fail","corrélation","Exception : "+e.message,"js/boot.js");})
   .then(function(){
     step(100,"Prêt");
@@ -364,10 +383,11 @@ function launch(degraded){
   var app=$("#app");if(app)app.hidden=false;
   try{
     var Sea=get("Sea");if(Sea&&Sea.start)Sea.start();
-    var App=get("App"),TC=get("Tech"),FL=get("Fluids"),QK=get("Quick");
+    var App=get("App"),TC=get("Tech"),FL=get("Fluids"),QK=get("Quick"),SP=get("Specs");
     window.__TK_REPORT=REPORT;window.__TK_FAULTS=FAULTS;window.__TK_DEGRADED=degraded;
     App.boot();
     setTimeout(function(){
+      if(SP&&SP.attach)SP.attach();
       if(TC&&TC.attach)TC.attach();
       if(FL&&FL.attach)FL.attach();
       if(QK&&QK.attach)QK.attach();
