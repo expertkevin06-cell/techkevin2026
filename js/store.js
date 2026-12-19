@@ -1,11 +1,14 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   STOCKAGE RÉSILIENT + CONFIDENTIALITÉ PAR RÔLE
-   · Administrateur (Kevin83600) : persistance locale complète, y compris
-     la base massive (IndexedDB « cards » + imports + lots).
-   · Tiers (Expert83) : consultation en mémoire uniquement. Aucune écriture
-     disque, aucune lecture de la base massive persistée, rien n'est
-     sauvegardé sur leur appareil ; la session elle-même reste volatile.
+   STOCKAGE RÉSILIENT + SESSION VOLATILE + CONFIDENTIALITÉ PAR RÔLE
+   · La SESSION n'est JAMAIS écrite sur le disque : le mot de passe est
+     exigé à chaque lancement, administrateur comme tiers.
+   · Au chargement, toute session ou mémorisation persistée antérieure est
+     purgée (migration propre des anciennes installations).
+   · Administrateur (Kevin83600) : persistance locale de la base massive
+     (IndexedDB « cards », imports, lots, notes, vues, ambiance).
+   · Tiers (Expert83) : consultation en mémoire uniquement ; aucune
+     écriture disque, aucune lecture de la base massive persistée.
    ══════════════════════════════════════════════════════════════════════ */
 var Store = (function () {
   var mem = {}, ls = true;
@@ -20,9 +23,7 @@ var Store = (function () {
     var r = sessionRole();
     return r === null || r === undefined || r === "admin";
   }
-  function baseKeys() {
-    return [CONFIG.K.custom, CONFIG.K.meta];
-  }
+  function baseKeys() { return [CONFIG.K.custom, CONFIG.K.meta]; }
   function vital() {
     var v = ["tk26.views"];
     try { Object.keys(CONFIG.K).forEach(function (k) { v.push(CONFIG.K[k]); }); } catch (e) { }
@@ -148,7 +149,7 @@ var IDB = (function () {
     return p;
   }
   function run(store, mode, fn) {
-    if (gated(store)) return Promise.resolve(mode === "readonly" ? (fn === undefined ? undefined : undefined) : undefined);
+    if (gated(store)) return Promise.resolve(undefined);
     return open().then(function (db) {
       return new Promise(function (res, rej) {
         var t, out;
@@ -193,25 +194,25 @@ var IDB = (function () {
   };
 })();
 
-/* ══════════════ SESSION — mémoire immédiate, disque selon rôle ══════════════ */
+/* ══════════════ SESSION — mémoire seule, mot de passe à chaque lancement ══════════════ */
 var Session = (function () {
-  var cur = null, loaded = false;
-  function load() {
-    if (loaded) return;
-    loaded = true;
-    var v = Store.read(CONFIG.K.ses, null);
-    cur = (v && typeof v === "object" && v.role) ? v : null;
-  }
+  var cur = null;
+  /* Purge définitive de toute session ou mémorisation disque héritée. */
+  (function scrub() {
+    try {
+      if (localStorage.getItem(CONFIG.K.ses) != null) localStorage.removeItem(CONFIG.K.ses);
+      if (localStorage.getItem(CONFIG.K.rem) != null) localStorage.removeItem(CONFIG.K.rem);
+    } catch (e) { }
+  })();
   return {
-    get: function () { load(); return cur; },
-    set: function (o) { cur = (o && o.role) ? o : null; loaded = true; Store.write(CONFIG.K.ses, cur); },
-    clear: function () { cur = null; loaded = true; Store.del(CONFIG.K.ses); },
-    role: function () { var s = this.get(); return s ? s.role : null; },
+    get: function () { return cur; },
+    set: function (o) { cur = (o && o.role) ? o : null; },
+    clear: function () { cur = null; },
+    role: function () { return cur ? cur.role : null; },
     admin: function () { return this.role() === "admin"; },
     tier: function () { return this.role() === "tier"; },
-    persisted: function () {
-      if (!Store.ok) return false;
-      try { return localStorage.getItem(CONFIG.K.ses) !== null; } catch (e) { return false; }
-    }
+    /* Toujours volatile : aucune session n'est jamais mémorisée. */
+    persisted: function () { return false; },
+    volatile: function () { return true; }
   };
 })();
