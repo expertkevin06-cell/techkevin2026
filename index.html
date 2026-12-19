@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/icons/icon.svg">
-<link rel="stylesheet" href="css/style.css?v=5.3.0">
+<link rel="stylesheet" href="css/style.css?v=5.6.0">
 </head>
 <body>
 <canvas id="sea" aria-hidden="true"></canvas>
@@ -54,18 +54,23 @@
 <script>
 /* ══════════════════════════════════════════════════════════════════════
    GARDE D'AUTHENTIFICATION UNIVERSELLE — exécutée AVANT tout module.
-   1. Purge toute session ou mémorisation de connexion héritée, quel que
-      soit le navigateur et quelle que soit la version antérieure installée.
-   2. Détecte un changement de build : si des fichiers anciens (ou un
-      service worker ancien) sont encore en cache, ils sont détruits puis la
-      page est rechargée UNE fois, afin que la nouvelle garde s'applique.
-      C'est ce qui empêchait l'application de s'ouvrir directement en mode
-      administrateur sans redemander le mot de passe.
-   3. Ré-enregistre le service worker courant uniquement après un boot propre.
+   Le mot de passe est exigé à CHAQUE ouverture, sur tous les navigateurs
+   et dans l'APK / PWA installée :
+   1. Au chargement : purge de toute session ou mémorisation héritée, et
+      détection d'un changement de build (anciens fichiers / ancien
+      service worker) avec destruction puis rechargement unique.
+   2. Pendant la vie de la page : dès que l'application quitte le premier
+      plan (onglet caché, APK mise en arrière-plan, activité suspendue,
+      fermeture), la session en mémoire est détruite et l'écran de
+      connexion est réaffiché. Rouvrir l'application redemande donc
+      systématiquement le mot de passe, sans exception.
+   3. Reprise depuis le cache de navigation (bfcache) ou onglet gelé :
+      rechargement forcé, donc re-authentification.
    ══════════════════════════════════════════════════════════════════════ */
 (function () {
-  var BUILD = "5.3.0";
+  var BUILD = "5.6.0";
   var KEY = "__tk_build";
+  var LOCK = "__tk_lock";
 
   function scrub() {
     try {
@@ -79,8 +84,26 @@
       for (i = 0; i < kill.length; i++) localStorage.removeItem(kill[i]);
     } catch (e) { }
   }
+
+  /* Verrouillage immédiat : détruit la session vivante et réaffiche login. */
+  function lockNow() {
+    try { if (window.Session && Session.clear) Session.clear(); } catch (e) { }
+    try { sessionStorage.setItem(LOCK, "1"); } catch (e) { }
+    try {
+      var dw = document.getElementById("dw");
+      if (dw) dw.remove();
+      var sc = document.getElementById("scrim");
+      if (sc) sc.hidden = true;
+    } catch (e) { }
+    try { if (window.App && App.route) App.route(); } catch (e) { }
+  }
+  function unlockFlag() {
+    try { sessionStorage.removeItem(LOCK); } catch (e) { }
+  }
+
   scrub();
   window.__TK_SCRUB = scrub;
+  window.__TK_LOCK = lockNow;
   window.__TK_BUILD = BUILD;
 
   var prev = null;
@@ -102,7 +125,6 @@
     }
     return Promise.all(jobs);
   }
-
   function registerSW() {
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", function () {
@@ -112,8 +134,6 @@
   }
 
   if (mismatch) {
-    /* Anciens fichiers / ancien SW en cache : on détruit tout puis on
-       recharge une seule fois (garde anti-boucle par onglet). */
     purgeSWAndCaches().then(function () {
       var done = false;
       try {
@@ -123,32 +143,49 @@
           location.replace(location.href);
         }
       } catch (e) { }
-      if (!done) { try { sessionStorage.removeItem("__tk_rl"); } catch (e) { } registerSW(); }
+      if (!done) { try { sessionStorage.removeItem("__tk_rl"); } catch (e) { } unlockFlag(); registerSW(); }
     });
   } else {
     try { sessionStorage.removeItem("__tk_rl"); } catch (e) { }
+    unlockFlag();
     registerSW();
   }
 
-  /* Reprise bfcache / onglet gelé restauré : re-authentification forcée. */
+  /* ── Verrou à chaque passage en arrière-plan (onglet, APK, activité) ── */
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") lockNow();
+    else unlockFlag();
+  });
+  window.addEventListener("pagehide", lockNow);
+  window.addEventListener("blur", function () {
+    /* Perte de focus globale (changement d'application sur mobile/APK). */
+    setTimeout(function () {
+      try { if (!document.hasFocus()) lockNow(); } catch (e) { }
+    }, 250);
+  });
+  document.addEventListener("freeze", lockNow);
+
+  /* ── Reprise bfcache / onglet gelé restauré : rechargement forcé ── */
   window.addEventListener("pageshow", function (e) {
     if (e && e.persisted) {
       scrub();
       setTimeout(function () { location.reload(); }, 0);
+    } else {
+      unlockFlag();
     }
   });
   var frozenAt = 0;
   document.addEventListener("freeze", function () { frozenAt = Date.now(); });
-  document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "visible" && frozenAt && (Date.now() - frozenAt) > 60000) {
+  document.addEventListener("resume", function () {
+    if (frozenAt && (Date.now() - frozenAt) > 0) {
       frozenAt = 0;
       scrub();
-      location.reload();
+      lockNow();
     }
   });
 })();
 </script>
 
-<script src="js/boot.js?v=5.3.0"></script>
+<script src="js/boot.js?v=5.6.0"></script>
 </body>
 </html>
