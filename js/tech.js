@@ -3,13 +3,13 @@
    PROPRIÉTÉ TECHNOLOGIQUE · AUTO-VÉRIFICATION D'ATTRIBUTION · MÉGA-BASE
    · Attribution jugée sur l'IDENTITÉ de la panne (titre, symptômes,
      pièces), jamais sur le protocole de réparation.
-   · Un code moteur n'est un signal de propriété que s'il est réellement
-     un code : présence d'un chiffre, ou acronyme long non linguistique.
-     « eN » (Honda) ne peut plus être lu comme le mot français « en »
-     présent dans « à-coups en charge » — cause des fausses contradictions.
-   · Codes appariés par séquence de tokens maximale : « LEAP 3 » n'est
-     jamais aussi compté comme « LEAP ».
-   · Intersection vide de détenteurs = contradiction, jamais une liberté.
+   · Un code moteur n'est un signal de propriété que s'il ressemble à un
+     code : chiffre présent, ou acronyme long non linguistique.
+   · Codes appariés par séquence de tokens maximale (« LEAP 3 » ≠ « LEAP »).
+   · Intersection vide de détenteurs :
+       – fiche déclarée sur une marque  → RÉATTRIBUÉE aux détenteurs réels ;
+       – signaux contradictoires        → attribution conservée, relâchée ;
+       – aucune marque déclarée         → non attribuable, écartée.
    · Fiche machine portant une technologie étrangère : régénérée sur place.
    ══════════════════════════════════════════════════════════════════════ */
 var Tech = (function () {
@@ -112,7 +112,6 @@ var Tech = (function () {
     controle: 1, mesure: 1, test: 1, analyse: 1, remplacement: 1, nettoyage: 1
   };
 
-  /* Un code n'est un signal de propriété que s'il ressemble à un code. */
   function codeSignal(toks) {
     var joined = toks.join("");
     if (/[0-9]/.test(joined)) return true;
@@ -282,7 +281,8 @@ var Tech = (function () {
       fuels: (c.fuels || []).slice(),
       blocked: !!c.blocked,
       fixNote: c.fixNote,
-      blockReason: c.blockReason
+      blockReason: c.blockReason,
+      relaxed: !!c.relaxed
     };
     var i = analyze(c);
 
@@ -301,13 +301,7 @@ var Tech = (function () {
       var next = declared.length
         ? declared.filter(function (b) { return i.owners.indexOf(b) >= 0; })
         : i.owners.slice();
-      if (!next.length) {
-        if (!c.blocked) { c.blocked = true; changed = true; }
-        var ownersLabel = i.owners.length ? i.owners.map(nameOf).join(", ") : "aucun détenteur commun";
-        var reason = "Contradiction d'attribution · détenteurs réels : " + ownersLabel;
-        if (c.blockReason !== reason) { c.blockReason = reason; changed = true; }
-        why.push(reason);
-      } else {
+      if (next.length) {
         var diff = next.length !== declared.length;
         if (!diff) {
           for (var q = 0; q < next.length; q++) { if (declared[q] !== next[q]) { diff = true; break; } }
@@ -323,9 +317,38 @@ var Tech = (function () {
           }
         }
         if (c.blocked) { c.blocked = false; c.blockReason = ""; changed = true; why.push("Blocage levé : attribution cohérente"); }
+        if (c.relaxed) { c.relaxed = false; changed = true; }
+      } else if (i.owners.length && declared.length) {
+        /* Déclaration hors détenteurs réels : la fiche décrit un composant
+           propriétaire → on la réattribue aux détenteurs de ce composant. */
+        c.brands = i.owners.slice();
+        c.targets = [];
+        c.famIds = [];
+        c.engKeys = [];
+        c.scope = "brand";
+        c.blocked = false;
+        c.blockReason = "";
+        c.relaxed = false;
+        changed = true;
+        why.push("Réattribuée aux détenteurs réels du composant : " + i.owners.map(nameOf).join(", "));
+      } else if (!i.owners.length && declared.length) {
+        /* Signaux de propriété contradictoires (deux technologies disjointes
+           citées) : l'attribution documentée est conservée, contrainte relâchée. */
+        c.owners = null;
+        c.relaxed = true;
+        c.blocked = false;
+        c.blockReason = "";
+        changed = true;
+        why.push("Signaux de propriété contradictoires — attribution conservée sur la déclaration documentée");
+      } else {
+        if (!c.blocked) { c.blocked = true; changed = true; }
+        var reason = "Aucune marque déclarée et aucun détenteur commun identifiable";
+        if (c.blockReason !== reason) { c.blockReason = reason; changed = true; }
+        why.push(reason);
       }
     } else {
       if (c.blocked) { c.blocked = false; c.blockReason = ""; changed = true; why.push("Blocage obsolète levé"); }
+      if (c.relaxed) { c.relaxed = false; changed = true; }
       if (!c.owners) c.owners = null;
     }
 
@@ -350,7 +373,7 @@ var Tech = (function () {
     }
 
     if (changed) c.fixNote = why.join(" · ");
-    else if (c.fixNote && !c.blocked) { c.fixNote = ""; changed = true; }
+    else if (c.fixNote && !c.blocked && !c.relaxed) { c.fixNote = ""; changed = true; }
     return { changed: changed, why: why, before: before, info: i };
   }
 
@@ -358,7 +381,7 @@ var Tech = (function () {
   function audit(cards) {
     var res = {
       total: cards.length, cited: 0, violations: [], violationCount: 0,
-      blocked: [], blockedCount: 0, fixed: 0, byTech: {}, byBrand: {}
+      blocked: [], blockedCount: 0, fixed: 0, relaxed: 0, byTech: {}, byBrand: {}
     };
     for (var n = 0; n < cards.length; n++) {
       var c = cards[n];
@@ -370,6 +393,7 @@ var Tech = (function () {
         }
       }
       if (c.fixNote) res.fixed++;
+      if (c.relaxed) res.relaxed++;
       if (c.blocked) {
         res.blockedCount++;
         if (res.blocked.length < MAXV) {
@@ -377,6 +401,7 @@ var Tech = (function () {
         }
         continue;
       }
+      if (c.relaxed) continue;
       if (!Array.isArray(i.owners)) continue;
       var declared = c.brands || [];
       var foreign = declared.filter(function (b) { return i.owners.indexOf(b) < 0; });
@@ -409,6 +434,7 @@ var Tech = (function () {
     L.push("Infractions d'attribution : " + a.violationCount);
     L.push("Fiches non attribuables : " + a.blockedCount);
     L.push("Fiches réattribuées : " + a.fixed);
+    L.push("Attributions relâchées (signaux contradictoires) : " + (a.relaxed || 0));
     L.push("");
     if (a.violations.length) {
       L.push("INFRACTIONS (extrait)");
@@ -465,13 +491,14 @@ var Tech = (function () {
     h.push('<div class="row"><h2>🧬 Attribution des technologies</h2><div class="sp"></div>');
     h.push('<span class="pill ' + pillCls + '">' + pillTxt + '</span>');
     h.push('<span class="pill">' + nf(a.cited) + ' fiches propriétaires</span></div>');
-    h.push('<p class="mut">Un code moteur n\'est un signal de propriété que s\'il ressemble à un code : chiffre présent, ou acronyme long non linguistique. Le mot « en » ne peut plus être confondu avec le code Honda eN. Les codes sont appariés par séquence maximale, et toute fiche machine portant une technologie étrangère est régénérée sur son propre index.</p>');
+    h.push('<p class="mut">Une fiche citant un composant propriétaire est réattribuée aux détenteurs réels de ce composant ; en cas de signaux contradictoires, l\'attribution documentée est conservée et signalée. Les codes moteur sont appariés par séquence maximale et un mot français n\'est jamais pris pour un code.</p>');
 
     h.push('<div class="grid g3" style="margin-top:.7rem">');
     h.push('<div class="card stat" style="margin:0"><b>' + nf(a.total) + '</b><span>Fiches analysées</span></div>');
     h.push('<div class="card stat warn" style="margin:0"><b>' + nf(a.violationCount) + '</b><span>Infractions</span></div>');
     h.push('<div class="card stat warn" style="margin:0"><b>' + nf(a.blockedCount) + '</b><span>Non attribuables</span></div>');
     h.push('</div>');
+    h.push('<div class="row" style="margin-top:.4rem"><span class="tag g">' + nf(a.fixed) + ' réattribuées</span><span class="tag a">' + nf(a.relaxed || 0) + ' relâchées</span></div>');
 
     var techKeys = Object.keys(a.byTech).sort(function (x, y) { return a.byTech[y] - a.byTech[x]; }).slice(0, 8);
     if (techKeys.length) {
@@ -637,6 +664,7 @@ var Tech = (function () {
         c.blocked = s.before.blocked;
         c.fixNote = s.before.fixNote;
         c.blockReason = s.before.blockReason;
+        c.relaxed = s.before.relaxed;
         c._nt = null;
         c._hay = null;
       });
@@ -666,10 +694,11 @@ var Tech = (function () {
     if (!Session.admin()) return;
     var n = 0;
     Engine.cards().forEach(function (c) {
-      if (c.fixNote || c.blocked) {
+      if (c.fixNote || c.blocked || c.relaxed) {
         c.blocked = false;
         c.fixNote = "";
         c.blockReason = "";
+        c.relaxed = false;
         n++;
       }
     });
@@ -701,7 +730,7 @@ var Tech = (function () {
   function drawerBlock(c) {
     var i = analyze(c);
     var e = (window.App && App.engines) ? App.engines()[0] : null;
-    if (!i.keys.length && !i.codes && !i.labels && !c.blocked) return "";
+    if (!i.keys.length && !i.codes && !i.labels && !c.blocked && !c.relaxed) return "";
     var ok = !e || allows(c, e);
     var border = ok ? "#12e3b2" : "var(--red)";
     var h = [];
@@ -715,10 +744,10 @@ var Tech = (function () {
     }
     if (i.codes) h.push('<span class="tag a">Code moteur propriétaire</span>');
     if (i.labels) h.push('<span class="tag a">Libellé motorisation propriétaire</span>');
+    if (c.relaxed) h.push('<span class="tag" style="border-color:#7a5a12;color:#ffb020">Signaux contradictoires · attribution documentée</span>');
     h.push('</div>');
-    if (Array.isArray(i.owners)) {
-      var lbl = i.owners.length ? i.owners.map(nameOf).join(" · ") : "aucun détenteur commun — contradiction";
-      h.push('<p class="mut" style="margin-top:.4rem">Détenteurs réels : <b style="color:var(--teal)">' + esc(lbl) + '</b></p>');
+    if (Array.isArray(i.owners) && i.owners.length) {
+      h.push('<p class="mut" style="margin-top:.4rem">Détenteurs réels : <b style="color:var(--teal)">' + esc(i.owners.map(nameOf).join(" · ")) + '</b></p>');
     }
     if (Array.isArray(i.fuels) && i.fuels.length) h.push('<p class="mut">Énergies admissibles : ' + esc(i.fuels.join(" · ")) + '</p>');
     if (e) {
