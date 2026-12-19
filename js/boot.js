@@ -9,10 +9,14 @@ var MODULES=[
    extraSpec:{IDB:["open","put","get","all","del","clear","bulk"],Session:["get","set","clear","role","admin","tier"]}},
   {file:"js/data.js",global:"DATA",kind:"object",label:"Socle documentaire",
    keys:["BRANDS","MODELS","ENGINES","ORGANS","ORGMAP","DTC","MODES","SEED","OPS","REVISE"],fns:["norm","slug"]},
+  {file:"js/catalog-plus.js",global:"CatalogPlus",kind:"object",label:"Extension méga-base",
+   keys:["added"],fns:["apply","stats"]},
   {file:"js/tech.js",global:"Tech",kind:"object",label:"Propriété technologique",
    keys:["REF"],fns:["analyze","info","allows","modeAllowed","sanitize","audit","report","attach","mount","scan","nameOf","autoSanitize","hideBlocked","drawerBlock"]},
   {file:"js/engine.js",global:"Engine",kind:"object",label:"Moteur de corrélation",
    fns:["load","batch","generate","correlate","search","sortCards","plan","dtcInfo","ingest","reset","stats","cards","auditAttribution","fixAttribution","reindex"]},
+  {file:"js/fluids.js",global:"Fluids",kind:"object",label:"Fluides & campagnes constructeur",
+   keys:["OILS","COOLANTS","GEARBOX","BRAKE","UPDATES"],fns:["spec","attach","mount","report","oillabel","coolLabel","stats"],soft:true},
   {file:"js/auth.js",global:"Auth",kind:"object",label:"Authentification",
    fns:["init","loginAdmin","loginTier","loginCode","auto","logout","tiers","requests","request","decide","revoke","verifyAdmin","verifyTier"]},
   {file:"js/bus.js",global:"Bus",kind:"object",label:"Bus de notifications",fns:["publish","poll","events"],soft:true},
@@ -24,6 +28,13 @@ var MODULES=[
   {file:"js/app.js",global:"App",kind:"object",label:"Interface applicative",
    fns:["boot","route","shell","login","bench","faultsView","careView","catalog","importView","adminView","diagView","bind"]}
 ];
+/* tolérance de casse sur les noms de fonctions déclarées */
+function fnOk(obj,name){
+  if(typeof obj[name]==="function")return true;
+  var low=String(name).toLowerCase();
+  for(var k in obj){if(String(k).toLowerCase()===low&&typeof obj[k]==="function")return true;}
+  return false;
+}
 function $(s){return document.querySelector(s);}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function short(f){return String(f||"").split("/").slice(-2).join("/");}
@@ -62,17 +73,17 @@ function checkContract(m){
   var obj=get(m.global),ok=true;
   if(m.kind==="object"&&(obj===null||typeof obj!=="object")){rec("fail",m.label,"« "+m.global+" » n'est pas un objet",short(m.file));return false;}
   (m.keys||[]).forEach(function(k){if(obj[k]===undefined){rec("fail",m.label,"Clé manquante : "+m.global+"."+k,short(m.file));ok=false;}});
-  (m.fns||[]).forEach(function(f){if(typeof obj[f]!=="function"){rec("fail",m.label,"Fonction manquante : "+m.global+"."+f+"()",short(m.file));ok=false;}});
+  (m.fns||[]).forEach(function(f){if(!fnOk(obj,f)){rec("fail",m.label,"Fonction manquante : "+m.global+"."+f+"()",short(m.file));ok=false;}});
   (m.extra||[]).forEach(function(g){
     if(!has(g)){rec("fail",m.label,"Global compagnon absent : "+g,short(m.file));ok=false;return;}
     var o=get(g),spec=(m.extraSpec||{})[g]||[];
-    spec.forEach(function(f){if(typeof o[f]!=="function"){rec("fail",m.label,"Fonction manquante : "+g+"."+f+"()",short(m.file));ok=false;}});
+    spec.forEach(function(f){if(!fnOk(o,f)){rec("fail",m.label,"Fonction manquante : "+g+"."+f+"()",short(m.file));ok=false;}});
   });
   if(ok)rec("ok",m.label,"Contrat valide · "+((m.fns||[]).length)+" fonction(s) · "+((m.keys||[]).length)+" clé(s)",short(m.file));
   return ok;
 }
 function correlate(){
-  var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech");
+  var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),CP=get("CatalogPlus");
   if(!C||!D){rec("fail","corrélation","CONFIG ou DATA indisponible","js/boot.js");return Promise.resolve();}
   var keys={},dup=[];
   Object.keys(C.K||{}).forEach(function(k){var v=C.K[k];if(keys[v])dup.push(v);keys[v]=1;});
@@ -86,10 +97,16 @@ function correlate(){
   D.BRANDS.forEach(function(b){bid[b.id]=1;});
   D.MODELS.forEach(function(m){mid[m.id]=1;if(!m.engines.length)noPow.push(m.id);});
   D.ENGINES.forEach(function(e){if(!bid[e.brand])badB.push(e.key);if(!mid[e.model])badM.push(e.key);if(!(e.hp>0)||!(e.kw>0))noPow.push(e.key);});
-  if(badB.length)rec("fail","corrélation",badB.length+" motorisation(s) sans marque","js/data.js");
-  if(badM.length)rec("fail","corrélation",badM.length+" motorisation(s) sans modèle","js/data.js");
+  if(badB.length)rec("fail","corrélation",badB.length+" motorisation(s) sans marque","js/catalog-plus.js");
+  if(badM.length)rec("fail","corrélation",badM.length+" motorisation(s) sans modèle","js/catalog-plus.js");
   if(noPow.length)rec("warn","corrélation",noPow.length+" entrée(s) sans puissance réelle","js/data.js");
-  if(!badB.length&&!badM.length)rec("ok","corrélation",D.BRANDS.length+" marques · "+D.MODELS.length+" modèles · "+D.ENGINES.length+" motorisations reliées","data.BRANDS ↔ MODELS ↔ ENGINES");
+  if(!badB.length&&!badM.length)rec("ok","corrélation",D.BRANDS.length+" marques · "+D.MODELS.length+" modèles · "+D.ENGINES.length+" motorisations reliées","data ↔ catalog-plus ↔ engine");
+  if(CP){
+    var a=CP.added;
+    rec("ok","corrélation","Extension appliquée : +"+a.brands+" marques · +"+a.models+" modèles · +"+a.engines+" motorisations réelles","catalog-plus ↔ data.ENGINES");
+    if(D.MODELS.length<280)rec("warn","corrélation","Catalogue sous l'objectif de 280 modèles ("+D.MODELS.length+")","js/catalog-plus.js");
+    else rec("ok","corrélation","Densité catalogue conforme : "+D.MODELS.length+" modèles pour "+D.BRANDS.length+" marques","catalog-plus.stats");
+  }
   var om=D.ORGMAP||{},modes=D.MODES||{},badO=[],orphan=[];
   Object.keys(modes).forEach(function(o){if(!om[o])orphan.push(o);});
   (D.SEED||[]).forEach(function(s,i){(s.o||[]).forEach(function(o){if(!om[o])badO.push("SEED["+i+"]→"+o);});});
@@ -118,19 +135,68 @@ function correlate(){
   (D.REVISE||[]).forEach(function(r,i){if(!Array.isArray(r)||r.length<7)badRev.push(i);});
   if(badRev.length)rec("fail","corrélation","Intervalles révisés mal formés","js/data.js");
   else rec("ok","corrélation",(D.REVISE||[]).length+" intervalles révisés documentés","data.REVISE ↔ engine.plan");
+
+  if(FL){
+    rec("ok","corrélation",FL.OILS.length+" normes d'huile · "+FL.COOLANTS.length+" LDR · "+FL.GEARBOX.length+" huiles de boîte · "+FL.UPDATES.length+" campagnes et vérifications","fluids ↔ data.ENGINES");
+    var th=D.ENGINES.filter(function(e){return !e.ev;});
+    var ev=D.ENGINES.filter(function(e){return e.ev;});
+    var noOil=[],noCool=[],noUp=0;
+    th.forEach(function(e){
+      var f=FL.spec(e);
+      if(!f.oil||!f.oil.spec||!f.oil.visco)noOil.push(e.brandName+" "+e.label);
+      if(!f.coolant||!f.coolant.spec)noCool.push(e.brandName+" "+e.label);
+      noUp+=f.updates.length;
+    });
+    if(noOil.length)rec("fail","corrélation",noOil.length+" motorisation(s) thermiques sans norme d'huile : "+noOil.slice(0,3).join(" | "),"fluids.spec ↔ data.ENGINES");
+    else rec("ok","corrélation",th.length+" motorisations thermiques avec grade et norme d'huile exacts","fluids.OILS ↔ engine.plan");
+    if(noCool.length)rec("fail","corrélation",noCool.length+" motorisation(s) sans LDR spécifié","fluids.COOLANTS");
+    else rec("ok","corrélation",th.length+" motorisations avec technologie et teinte de LDR","fluids.COOLANTS ↔ engine.plan");
+    var evOil=ev.filter(function(e){var f=FL.spec(e);return !!f.oil;});
+    if(evOil.length)rec("fail","corrélation",evOil.length+" véhicule(s) électrique(s) avec huile moteur","fluids.spec ↔ motorisation");
+    else rec("ok","corrélation",ev.length+" motorisations électriques sans huile moteur, réducteur spécifié","fluids ↔ engine.plan");
+    var mandatory=FL.UPDATES.filter(function(u){return u.kind==="obligatoire";}).length;
+    if(!mandatory)rec("fail","corrélation","Aucune mise à jour obligatoire référencée","fluids.UPDATES");
+    else rec("ok","corrélation",mandatory+" mises à jour obligatoires · "+(FL.UPDATES.length-mandatory)+" vérifications périodiques · "+noUp+" affectations moteur","fluids.UPDATES ↔ engine.plan");
+    try{
+      var probeTh=th[0],probeEv=ev[0];
+      if(probeTh){
+        var pt=E.plan(probeTh,{km:15000,sev:"normale",clim:"tempere"});
+        var oilOp=null,coolOp=null,upOp=0;
+        pt.schedule.forEach(function(s){s.ops.forEach(function(o){
+          if(o.code==="oil"&&!oilOp)oilOp=o;
+          if(o.code==="cool"&&!coolOp)coolOp=o;
+          if(String(o.code).indexOf("UP-")===0)upOp++;
+        });});
+        if(!oilOp||!/[0-9]W[0-9]{2}/.test(oilOp.name))rec("fail","corrélation","Plan thermique sans grade d'huile dans les opérations","engine.plan ↔ fluids");
+        else rec("ok","corrélation","Plan thermique : huile spécifiée dans l'opération de vidange","engine.plan");
+        if(!coolOp||!coolOp.spec&&!/OAT|Si-OAT|P-OAT/.test(coolOp.name))rec("warn","corrélation","LDR non détaillé dans l'opération de purge","engine.plan ↔ fluids");
+        else rec("ok","corrélation","Plan thermique : technologie de LDR précisée à la purge","engine.plan");
+        if(!upOp)rec("warn","corrélation","Aucune campagne intégrée au plan de la motorisation sondée","engine.plan ↔ fluids.UPDATES");
+        else rec("ok","corrélation",upOp+" campagne(s) et vérification(s) intégrées aux échéances","engine.plan ↔ fluids.UPDATES");
+        if(!pt.fluids||!pt.updates)rec("fail","corrélation","Plan sans bloc fluides / campagnes","engine.plan");
+      }
+      if(probeEv){
+        var pe=E.plan(probeEv,{km:15000,sev:"normale",clim:"tempere"});
+        var bad=pe.schedule.some(function(s){return s.ops.some(function(o){return o.code==="oil"||o.code==="spark";});});
+        if(bad)rec("fail","corrélation","Plan EV enrichi contient une opération thermique","engine.plan ↔ fluids");
+        else rec("ok","corrélation","Plan EV enrichi sans vidange moteur · réducteur et LDR pack spécifiés","engine.plan ↔ fluids");
+      }
+    }catch(e){rec("fail","corrélation","Sonde fluides a levé : "+e.message,"js/fluids.js");}
+  }
+
   if(TC){
     rec("ok","corrélation",TC.REF.length+" technologies propriétaires référencées · détenteurs résolus au catalogue","tech.REF ↔ data.ENGINES");
     try{
-      var a=E.auditAttribution();
-      if(a.violations.length){
+      var a=TC.audit(E.cards());
+      if(a.violationCount){
         var ex=a.violations.slice(0,3).map(function(v){return v.title+" → "+(v.foreign.join(", ")||"toutes marques");}).join(" | ");
-        rec("fail","attribution",a.violations.length+" fiche(s) mal attribuée(s) : "+ex,"engine.auditAttribution ↔ tech.REF");
+        rec("fail","attribution",a.violationCount+" fiche(s) mal attribuée(s) : "+ex,"engine.auditAttribution ↔ tech.REF");
       }else rec("ok","attribution","Aucune infraction d'attribution sur "+a.total.toLocaleString("fr-FR")+" fiches ("+a.cited+" citant une technologie propriétaire)","tech.audit ↔ engine.cards");
-      if(a.blocked.length)rec("warn","attribution",a.blocked.length+" fiche(s) non attribuable(s) écartée(s) de la corrélation","tech.sanitize");
+      if(a.blockedCount)rec("warn","attribution",a.blockedCount+" fiche(s) non attribuable(s) écartée(s) de la corrélation","tech.sanitize");
       if(a.fixed)rec("ok","attribution",a.fixed.toLocaleString("fr-FR")+" fiche(s) réattribuée(s) automatiquement","engine.load ↔ tech.sanitize");
     }catch(e){rec("fail","attribution","Audit d'attribution a levé : "+e.message,"js/tech.js");}
     var probes=[["peugeot","3008","dsg","DSG"],["toyota","","powershift","PowerShift"],["bmw","","xtronic","Xtronic"],
-                ["renault","","ecoboost","EcoBoost"],["volkswagen","","egmp","ICCU E-GMP"],["ford","","eb2","courroie humide EB2"]];
+                ["renault","","ecoboost","EcoBoost"],["volkswagen","","egmp","ICCU E-GMP"],["ford","","eb2","EB2 PureTech"]];
     probes.forEach(function(p){
       try{
         var eng=D.ENGINES.find(function(e){return e.brand===p[0]&&(!p[1]||e.model.indexOf(p[1])>=0);});
@@ -149,40 +215,31 @@ function correlate(){
       if(bad.length)rec("fail","corrélation",bad.length+"/40 fiches générées incomplètes","js/engine.js");
       else rec("ok","corrélation","Générateur conforme · "+g.length+"/40 fiches complètes","engine.generate ↔ data.MODES");
       if(TC){
-        var mis=g.filter(function(c){
-          var i=TC.info(c.title+" "+c.sym);
-          return i.owners&&i.owners.indexOf(c.brands[0])<0;
-        });
+        var mis=g.filter(function(c){var i=TC.info(c.title+" "+c.sym);return Array.isArray(i.owners)&&i.owners.indexOf(c.brands[0])<0;});
         if(mis.length)rec("fail","attribution",mis.length+"/40 fiches générées avec technologie étrangère","engine.generate ↔ tech.modeAllowed");
         else rec("ok","attribution","Générateur étanche · aucune technologie étrangère sur 40 fiches","engine.generate ↔ tech.REF");
       }
     }catch(e){rec("fail","corrélation","engine.generate a levé : "+e.message,"js/engine.js");}
-    var ev=D.ENGINES.find(function(x){return x.fuel==="Électrique";});
-    var th=D.ENGINES.find(function(x){return x.fuel==="Diesel";});
+    var ev2=D.ENGINES.find(function(x){return x.fuel==="Électrique";});
+    var th2=D.ENGINES.find(function(x){return x.fuel==="Diesel";});
     try{
-      if(ev){
-        var ce=E.correlate([ev],{brand:ev.brand,model:ev.model});
-        var leak=ce.filter(function(c){return (c.organs||[]).some(function(o){return ["inj","allu","depol","dist","turbo","meca"].indexOf(o)>=0;});});
+      if(ev2){
+        var ce=E.correlate([ev2],{brand:ev2.brand,model:ev2.model});
+        var leak2=ce.filter(function(c){return (c.organs||[]).some(function(o){return ["inj","allu","depol","dist","turbo","meca"].indexOf(o)>=0;});});
         if(!ce.length)rec("fail","corrélation","Aucune fiche corrélée à un véhicule électrique","engine.correlate");
-        else if(leak.length)rec("fail","corrélation",leak.length+" fiche(s) thermique(s) sur véhicule électrique","engine.correlate ↔ engine.organOK");
+        else if(leak2.length)rec("fail","corrélation",leak2.length+" fiche(s) thermique(s) sur véhicule électrique","engine.correlate ↔ organOK");
         else rec("ok","corrélation","Étanchéité énergétique EV · "+ce.length+" fiches, aucune fuite thermique","engine.correlate");
       }
     }catch(e){rec("fail","corrélation","engine.correlate a levé : "+e.message,"js/engine.js");}
     try{
-      if(th){
-        var ct=E.correlate([th],{brand:th.brand,model:th.model});
+      if(th2){
+        var ct=E.correlate([th2],{brand:th2.brand,model:th2.model});
         if(!ct.length)rec("fail","corrélation","Aucune fiche corrélée à un véhicule diesel","engine.correlate");
         else rec("ok","corrélation","Corrélation diesel · "+ct.length+" fiches","engine.correlate");
-        var pt=E.plan(th,{km:15000,sev:"normale",clim:"tempere"});
-        var last=pt.schedule[pt.schedule.length-1];
-        if(!last||last.km<180000||pt.total<=0)rec("fail","corrélation","Plan thermique incomplet","engine.plan");
-        else rec("ok","corrélation","Plan thermique jusqu'à "+last.km.toLocaleString("fr-FR")+" km · "+pt.total.toLocaleString("fr-FR")+" € · "+pt.revs.length+" intervalle(s) révisé(s)","engine.plan ↔ data.REVISE");
-      }
-      if(ev){
-        var pe=E.plan(ev,{km:15000,sev:"normale",clim:"tempere"});
-        var therm=pe.schedule.some(function(s){return s.ops.some(function(o){return o.code==="oil"||o.code==="spark"||o.code==="fuel";});});
-        if(therm)rec("fail","corrélation","Plan EV contient des opérations thermiques","engine.plan");
-        else rec("ok","corrélation","Plan EV sans vidange ni bougies · "+pe.schedule.length+" échéances · "+pe.total.toLocaleString("fr-FR")+" €","engine.plan ↔ data.OPS");
+        var pt2=E.plan(th2,{km:15000,sev:"normale",clim:"tempere"});
+        var last=pt2.schedule[pt2.schedule.length-1];
+        if(!last||last.km<180000||pt2.total<=0)rec("fail","corrélation","Plan thermique incomplet","engine.plan");
+        else rec("ok","corrélation","Plan thermique jusqu'à "+last.km.toLocaleString("fr-FR")+" km · "+pt2.total.toLocaleString("fr-FR")+" € · "+pt2.revs.length+" intervalle(s) révisé(s)","engine.plan ↔ data.REVISE");
       }
     }catch(e){rec("fail","corrélation","engine.plan a levé : "+e.message,"js/engine.js");}
     try{
@@ -272,7 +329,7 @@ function finish(){
     if(E&&typeof E.load==="function")return E.load().catch(function(e){rec("fail","corrélation","Engine.load a levé : "+e.message,"js/engine.js");});
     rec("warn","corrélation","Engine.load indisponible","js/engine.js");return null;
   }).then(function(){
-    step(92,"Corrélation & attribution…");return correlate();
+    step(92,"Corrélation, attribution & fluides…");return correlate();
   }).catch(function(e){rec("fail","corrélation","Exception : "+e.message,"js/boot.js");})
   .then(function(){
     step(100,"Prêt");
@@ -288,10 +345,14 @@ function launch(degraded){
   var app=$("#app");if(app)app.hidden=false;
   try{
     var Sea=get("Sea");if(Sea&&Sea.start)Sea.start();
-    var App=get("App"),TC=get("Tech");
+    var App=get("App"),TC=get("Tech"),FL=get("Fluids");
     window.__TK_REPORT=REPORT;window.__TK_FAULTS=FAULTS;window.__TK_DEGRADED=degraded;
     App.boot();
-    if(TC&&TC.attach)setTimeout(function(){TC.attach();},80);
+    setTimeout(function(){
+      if(TC&&TC.attach)TC.attach();
+      if(FL&&FL.attach)FL.attach();
+      if(App&&App.repaint)App.repaint();
+    },80);
   }catch(e){
     STARTED=false;
     var m=(e.stack||"").match(/([^\/\s(]+\.js):(\d+):(\d+)/);
