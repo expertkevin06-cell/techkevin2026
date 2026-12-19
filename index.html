@@ -4,12 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#04121f">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <meta name="description" content="TechKevin2026 — banc de diagnostic expert 2018-2027 : motorisations réelles, DTC, TSB, campagnes, plans d'entretien 200 000 km, protocoles de remise en état.">
 <title>TechKevin2026 — Banc diagnostic expert</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/icons/icon.svg">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=5.2.0">
 </head>
 <body>
 <canvas id="sea" aria-hidden="true"></canvas>
@@ -48,6 +51,53 @@
 <div id="scrim" hidden></div>
 <div id="toasts"></div>
 
-<script src="js/boot.js"></script>
+<script>
+/* ══════════════════════════════════════════════════════════════════════
+   GARDE D'AUTHENTIFICATION UNIVERSELLE (tous navigateurs)
+   Le mot de passe est exigé à chaque lancement. Deux vecteurs de
+   contournement sont neutralisés ici, avant même le chargement du noyau :
+   1. Reprise depuis le cache de navigation (bfcache : Firefox, Safari,
+      Chrome selon les cas) → rechargement forcé, donc re-authentification.
+   2. Toute session ou mémorisation de connexion persistée par une version
+      antérieure est purgée immédiatement.
+   ══════════════════════════════════════════════════════════════════════ */
+(function () {
+  var SESSION_KEYS = ["tk26.ses", "tk26.rem", "tk_session_v1", "tk_remember_v1", "tk3.ses", "tk3.rem", "kf.ses", "tk.ses", "tk.rem"];
+  function scrub() {
+    try {
+      var kill = [], i, k;
+      for (i = 0; i < SESSION_KEYS.length; i++) kill.push(SESSION_KEYS[i]);
+      for (i = 0; i < localStorage.length; i++) {
+        k = localStorage.key(i);
+        if (k && /(tk|kf)[0-9a-z_]*\.(ses|rem)$/.test(k)) kill.push(k);
+      }
+      for (i = 0; i < kill.length; i++) localStorage.removeItem(kill[i]);
+    } catch (e) { }
+  }
+  scrub();
+
+  /* Reprise bfcache / onglet restauré à l'identique : on force un boot neuf. */
+  window.addEventListener("pageshow", function (e) {
+    if (e && e.persisted) {
+      scrub();
+      setTimeout(function () { location.reload(); }, 0);
+    }
+  });
+  /* Certains navigateurs restaurent sans marquer persisted : si le document
+     revient visible après avoir été gelé, on ré-authentifie aussi. */
+  var frozenAt = 0;
+  document.addEventListener("freeze", function () { frozenAt = Date.now(); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && frozenAt && (Date.now() - frozenAt) > 60000) {
+      frozenAt = 0;
+      scrub();
+      location.reload();
+    }
+  });
+  window.__TK_SCRUB = scrub;
+})();
+</script>
+
+<script src="js/boot.js?v=5.2.0"></script>
 </body>
 </html>
