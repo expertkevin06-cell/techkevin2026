@@ -1,10 +1,10 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
    STOCKAGE RÉSILIENT + SESSION VOLATILE + CONFIDENTIALITÉ PAR RÔLE
-   · La SESSION n'est JAMAIS écrite sur le disque : le mot de passe est
-     exigé à chaque lancement, administrateur comme tiers.
-   · Au chargement, toute session ou mémorisation persistée antérieure est
-     purgée (migration propre des anciennes installations).
+   · La SESSION n'est JAMAIS écrite sur le disque, sur AUCUN navigateur :
+     le mot de passe est exigé à chaque lancement (Chrome, Firefox, Edge,
+     Safari, APK WebView). Au chargement, toute session ou mémorisation
+     persistée — y compris par des versions antérieures — est purgée.
    · Administrateur (Kevin83600) : persistance locale de la base massive
      (IndexedDB « cards », imports, lots, notes, vues, ambiance).
    · Tiers (Expert83) : consultation en mémoire uniquement ; aucune
@@ -194,14 +194,25 @@ var IDB = (function () {
   };
 })();
 
-/* ══════════════ SESSION — mémoire seule, mot de passe à chaque lancement ══════════════ */
+/* ══════════════ SESSION — mémoire seule, mot de passe à chaque lancement ══════════════
+   Identique sur tous les navigateurs : aucune session n'est lue depuis le
+   disque, aucune n'y est écrite. Un reload, un onglet restauré ou une
+   reprise bfcache repartent toujours de zéro et réaffichent l'écran de
+   connexion. Le scrub ci-dessous nettoie aussi les clés héritées des
+   versions antérieures (tk_session_v1, tk_remember_v1, tk3.*, kf.*). */
 var Session = (function () {
   var cur = null;
-  /* Purge définitive de toute session ou mémorisation disque héritée. */
   (function scrub() {
+    if (window.__TK_SCRUB) { try { window.__TK_SCRUB(); } catch (e) { } }
     try {
-      if (localStorage.getItem(CONFIG.K.ses) != null) localStorage.removeItem(CONFIG.K.ses);
-      if (localStorage.getItem(CONFIG.K.rem) != null) localStorage.removeItem(CONFIG.K.rem);
+      var legacy = ["tk26.ses", "tk26.rem", "tk_session_v1", "tk_remember_v1", "tk3.ses", "tk3.rem", "kf.ses", "tk.ses", "tk.rem"];
+      legacy.forEach(function (k) { localStorage.removeItem(k); });
+      var kill = [], i, k;
+      for (i = 0; i < localStorage.length; i++) {
+        k = localStorage.key(i);
+        if (k && /(tk|kf)[0-9a-z_]*\.(ses|rem)$/.test(k)) kill.push(k);
+      }
+      kill.forEach(function (k) { localStorage.removeItem(k); });
     } catch (e) { }
   })();
   return {
@@ -211,7 +222,6 @@ var Session = (function () {
     role: function () { return cur ? cur.role : null; },
     admin: function () { return this.role() === "admin"; },
     tier: function () { return this.role() === "tier"; },
-    /* Toujours volatile : aucune session n'est jamais mémorisée. */
     persisted: function () { return false; },
     volatile: function () { return true; }
   };
