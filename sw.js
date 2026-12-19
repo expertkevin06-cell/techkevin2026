@@ -1,16 +1,14 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   SERVICE WORKER — cache v10
-   · Network-first strict pour le code et les pages : aucun navigateur ne
-     peut exécuter une version antérieure de l'application (cause d'une
-     session restaurée sans mot de passe).
-   · À l'installation, tous les caches antérieurs sont détruits
-     immédiatement, et chaque asset est requis avec un paramètre anti-cache.
-   · Hors ligne : repli sur le cache courant pour les assets, offline.html
-     pour la navigation.
+   SERVICE WORKER — cache tk26-v11
+   · Network-first strict pour le code, les pages, le manifeste et les
+     styles : aucun navigateur ne peut exécuter une version antérieure.
+   · À l'installation, tous les caches antérieurs sont détruits.
+   · Hors ligne : repli cache pour les assets, offline.html pour la
+     navigation.
    ══════════════════════════════════════════════════════════════════════ */
-var CACHE = "tk26-v10";
-var BUILD = "5.2.0";
+var CACHE = "tk26-v11";
+var BUILD = "5.3.0";
 var ASSETS = ["./", "./index.html", "./offline.html", "./manifest.json", "./css/style.css",
   "./js/boot.js", "./js/config.js", "./js/store.js", "./js/data.js", "./js/catalog-plus.js",
   "./js/tech.js", "./js/engine.js", "./js/fluids.js", "./js/auth.js", "./js/bus.js", "./js/io.js",
@@ -47,7 +45,7 @@ self.addEventListener("message", function (e) {
     caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); });
   }
   if (e.data === "version") {
-    e.source.postMessage({ cache: CACHE, build: BUILD });
+    if (e.source) e.source.postMessage({ cache: CACHE, build: BUILD });
   }
 });
 
@@ -55,28 +53,25 @@ self.addEventListener("fetch", function (e) {
   if (e.request.method !== "GET") return;
   var u = new URL(e.request.url);
 
-  /* Bus de notifications : jamais en cache. */
   if (u.hostname === "ntfy.sh") {
     e.respondWith(fetch(e.request, { cache: "no-store" }).catch(function () { return new Response("", { status: 504 }); }));
     return;
   }
 
   var sameOrigin = u.origin === location.origin;
-
-  /* Code, pages, manifest et feuilles de style : réseau obligatoire,
-     repli cache seulement si le réseau est réellement indisponible. */
-  var isCode = sameOrigin && (/\.(js|html|css|json)$/.test(u.pathname) || u.pathname === "/" || u.pathname.indexOf("/index.html") >= 0);
+  var path = u.pathname === "/" ? "./" : u.pathname;
+  var isCode = sameOrigin && (/\.(js|html|css|json)$/.test(path) || path === "./");
 
   if (isCode) {
     e.respondWith(
-      fetch(bust(u.pathname === "/" ? "./" : u.pathname), { cache: "no-store" }).then(function (r) {
+      fetch(bust(path), { cache: "no-store" }).then(function (r) {
         if (r && r.ok) {
           var cp = r.clone();
-          caches.open(CACHE).then(function (c) { c.put(u.pathname === "/" ? "./" : u.pathname, cp); });
+          caches.open(CACHE).then(function (c) { c.put(path, cp); });
         }
         return r;
       }).catch(function () {
-        return caches.match(u.pathname === "/" ? "./" : u.pathname, { ignoreSearch: true }).then(function (hit) {
+        return caches.match(path, { ignoreSearch: true }).then(function (hit) {
           if (hit) return hit;
           if (e.request.mode === "navigate") return caches.match("./offline.html");
           return new Response("", { status: 504 });
@@ -86,7 +81,6 @@ self.addEventListener("fetch", function (e) {
     return;
   }
 
-  /* Autres ressources same-origin (icônes…) et tout le reste : network-first. */
   e.respondWith(
     fetch(e.request).then(function (r) {
       if (r && r.ok && sameOrigin) {
