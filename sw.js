@@ -1,9 +1,9 @@
 "use strict";
-var CACHE="tk26-v7";
+var CACHE="tk26-v9";
 var ASSETS=["./","./index.html","./offline.html","./manifest.json","./css/style.css",
-"./js/boot.js","./js/config.js","./js/store.js","./js/data.js","./js/tech.js","./js/engine.js",
-"./js/auth.js","./js/bus.js","./js/io.js","./js/sea.js","./js/selftest.js","./js/app.js",
-"./assets/icons/icon.svg"];
+"./js/boot.js","./js/config.js","./js/store.js","./js/data.js","./js/catalog-plus.js",
+"./js/tech.js","./js/engine.js","./js/fluids.js","./js/auth.js","./js/bus.js","./js/io.js",
+"./js/sea.js","./js/selftest.js","./js/app.js","./assets/icons/icon.svg"];
 self.addEventListener("install",function(e){
   e.waitUntil(caches.open(CACHE).then(function(c){
     return Promise.all(ASSETS.map(function(u){
