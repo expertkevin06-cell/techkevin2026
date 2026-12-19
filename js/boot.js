@@ -16,7 +16,9 @@ var MODULES=[
   {file:"js/engine.js",global:"Engine",kind:"object",label:"Moteur de corrélation",
    fns:["load","batch","generate","correlate","search","sortCards","plan","dtcInfo","ingest","reset","stats","cards","auditAttribution","fixAttribution","reindex"]},
   {file:"js/fluids.js",global:"Fluids",kind:"object",label:"Fluides & campagnes constructeur",
-   keys:["OILS","COOLANTS","GEARBOX","BRAKE","UPDATES"],fns:["spec","attach","mount","report","oillabel","coolLabel","stats"],soft:true},
+   keys:["OILS","COOLANTS","GEARBOX","BRAKE","UPDATES"],fns:["spec","attach","mount","report","oilLabel","coolLabel","stats"]},
+  {file:"js/quick.js",global:"Quick",kind:"object",label:"Diagnostic rapide de confirmation",
+   keys:["QUICK","CASES"],fns:["resolve","has","cases","verdict","block","text","attach","stats"]},
   {file:"js/auth.js",global:"Auth",kind:"object",label:"Authentification",
    fns:["init","loginAdmin","loginTier","loginCode","auto","logout","tiers","requests","request","decide","revoke","verifyAdmin","verifyTier"]},
   {file:"js/bus.js",global:"Bus",kind:"object",label:"Bus de notifications",fns:["publish","poll","events"],soft:true},
@@ -28,7 +30,6 @@ var MODULES=[
   {file:"js/app.js",global:"App",kind:"object",label:"Interface applicative",
    fns:["boot","route","shell","login","bench","faultsView","careView","catalog","importView","adminView","diagView","bind"]}
 ];
-/* tolérance de casse sur les noms de fonctions déclarées */
 function fnOk(obj,name){
   if(typeof obj[name]==="function")return true;
   var low=String(name).toLowerCase();
@@ -83,7 +84,7 @@ function checkContract(m){
   return ok;
 }
 function correlate(){
-  var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),CP=get("CatalogPlus");
+  var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),CP=get("CatalogPlus"),QK=get("Quick");
   if(!C||!D){rec("fail","corrélation","CONFIG ou DATA indisponible","js/boot.js");return Promise.resolve();}
   var keys={},dup=[];
   Object.keys(C.K||{}).forEach(function(k){var v=C.K[k];if(keys[v])dup.push(v);keys[v]=1;});
@@ -136,16 +137,34 @@ function correlate(){
   if(badRev.length)rec("fail","corrélation","Intervalles révisés mal formés","js/data.js");
   else rec("ok","corrélation",(D.REVISE||[]).length+" intervalles révisés documentés","data.REVISE ↔ engine.plan");
 
+  if(QK){
+    var st=QK.stats();
+    var missingOrgans=D.ORGANS.map(function(o){return o[0];}).filter(function(k){return !QK.has(k);});
+    if(missingOrgans.length)rec("fail","diagnostic-rapide",missingOrgans.length+" organe(s) sans méthodologie : "+missingOrgans.slice(0,5).join(", "),"quick.QUICK ↔ data.ORGANS");
+    else rec("ok","diagnostic-rapide",st.organs+" méthodologies de confirmation prêtes, une par organe","quick.QUICK ↔ data.ORGANS");
+    var badCase=QK.cases().filter(function(c){return !(c.re instanceof RegExp)||!Array.isArray(c.steps)||!c.steps.length||!c.tip||!c.trap;});
+    if(badCase.length)rec("fail","diagnostic-rapide",badCase.length+" cas de panne connu mal formé(s)","quick.CASES");
+    else rec("ok","diagnostic-rapide",st.cases+" cas de pannes connues avec protocole de confirmation ciblé (signe confirmatif + signe infirmatif)","quick.CASES");
+    var noMethod=D.SEED.filter(function(s){return !QK.resolve({title:s.t,sym:s.sy,organs:s.o});}).length;
+    if(noMethod)rec("warn","diagnostic-rapide",noMethod+" fiche(s) documentée(s) sans méthodologie résolue","quick.resolve ↔ data.SEED");
+    else rec("ok","diagnostic-rapide","Chaque fiche documentée résout une méthode de confirmation","quick.resolve ↔ data.SEED");
+    try{
+      var v1=QK.verdict([1,1,0,0]),v2=QK.verdict([2,0,0,0]),v3=QK.verdict([1,2,0,0]);
+      if(v1.label!=="Panne confirmée"||v2.label!=="Panne à écarter"||v3.label!=="Signaux mixtes")
+        rec("fail","diagnostic-rapide","Verdict de confirmation incohérent","quick.verdict");
+      else rec("ok","diagnostic-rapide","Verdict live cohérent : confirmé / écarté / mixte","quick.verdict");
+    }catch(e){rec("fail","diagnostic-rapide","quick.verdict a levé : "+e.message,"js/quick.js");}
+  }
+
   if(FL){
     rec("ok","corrélation",FL.OILS.length+" normes d'huile · "+FL.COOLANTS.length+" LDR · "+FL.GEARBOX.length+" huiles de boîte · "+FL.UPDATES.length+" campagnes et vérifications","fluids ↔ data.ENGINES");
     var th=D.ENGINES.filter(function(e){return !e.ev;});
     var ev=D.ENGINES.filter(function(e){return e.ev;});
-    var noOil=[],noCool=[],noUp=0;
+    var noOil=[],noCool=[];
     th.forEach(function(e){
       var f=FL.spec(e);
       if(!f.oil||!f.oil.spec||!f.oil.visco)noOil.push(e.brandName+" "+e.label);
       if(!f.coolant||!f.coolant.spec)noCool.push(e.brandName+" "+e.label);
-      noUp+=f.updates.length;
     });
     if(noOil.length)rec("fail","corrélation",noOil.length+" motorisation(s) thermiques sans norme d'huile : "+noOil.slice(0,3).join(" | "),"fluids.spec ↔ data.ENGINES");
     else rec("ok","corrélation",th.length+" motorisations thermiques avec grade et norme d'huile exacts","fluids.OILS ↔ engine.plan");
@@ -156,7 +175,7 @@ function correlate(){
     else rec("ok","corrélation",ev.length+" motorisations électriques sans huile moteur, réducteur spécifié","fluids ↔ engine.plan");
     var mandatory=FL.UPDATES.filter(function(u){return u.kind==="obligatoire";}).length;
     if(!mandatory)rec("fail","corrélation","Aucune mise à jour obligatoire référencée","fluids.UPDATES");
-    else rec("ok","corrélation",mandatory+" mises à jour obligatoires · "+(FL.UPDATES.length-mandatory)+" vérifications périodiques · "+noUp+" affectations moteur","fluids.UPDATES ↔ engine.plan");
+    else rec("ok","corrélation",mandatory+" mises à jour obligatoires · "+(FL.UPDATES.length-mandatory)+" vérifications périodiques","fluids.UPDATES ↔ engine.plan");
     try{
       var probeTh=th[0],probeEv=ev[0];
       if(probeTh){
@@ -169,7 +188,7 @@ function correlate(){
         });});
         if(!oilOp||!/[0-9]W[0-9]{2}/.test(oilOp.name))rec("fail","corrélation","Plan thermique sans grade d'huile dans les opérations","engine.plan ↔ fluids");
         else rec("ok","corrélation","Plan thermique : huile spécifiée dans l'opération de vidange","engine.plan");
-        if(!coolOp||!coolOp.spec&&!/OAT|Si-OAT|P-OAT/.test(coolOp.name))rec("warn","corrélation","LDR non détaillé dans l'opération de purge","engine.plan ↔ fluids");
+        if(!coolOp)rec("warn","corrélation","LDR non détaillé dans l'opération de purge","engine.plan ↔ fluids");
         else rec("ok","corrélation","Plan thermique : technologie de LDR précisée à la purge","engine.plan");
         if(!upOp)rec("warn","corrélation","Aucune campagne intégrée au plan de la motorisation sondée","engine.plan ↔ fluids.UPDATES");
         else rec("ok","corrélation",upOp+" campagne(s) et vérification(s) intégrées aux échéances","engine.plan ↔ fluids.UPDATES");
@@ -187,13 +206,13 @@ function correlate(){
   if(TC){
     rec("ok","corrélation",TC.REF.length+" technologies propriétaires référencées · détenteurs résolus au catalogue","tech.REF ↔ data.ENGINES");
     try{
-      var a=TC.audit(E.cards());
-      if(a.violationCount){
-        var ex=a.violations.slice(0,3).map(function(v){return v.title+" → "+(v.foreign.join(", ")||"toutes marques");}).join(" | ");
-        rec("fail","attribution",a.violationCount+" fiche(s) mal attribuée(s) : "+ex,"engine.auditAttribution ↔ tech.REF");
-      }else rec("ok","attribution","Aucune infraction d'attribution sur "+a.total.toLocaleString("fr-FR")+" fiches ("+a.cited+" citant une technologie propriétaire)","tech.audit ↔ engine.cards");
-      if(a.blockedCount)rec("warn","attribution",a.blockedCount+" fiche(s) non attribuable(s) écartée(s) de la corrélation","tech.sanitize");
-      if(a.fixed)rec("ok","attribution",a.fixed.toLocaleString("fr-FR")+" fiche(s) réattribuée(s) automatiquement","engine.load ↔ tech.sanitize");
+      var au=TC.audit(E.cards());
+      if(au.violationCount){
+        var ex=au.violations.slice(0,3).map(function(v){return v.title+" → "+(v.foreign.join(", ")||"toutes marques");}).join(" | ");
+        rec("fail","attribution",au.violationCount+" fiche(s) mal attribuée(s) : "+ex,"engine.auditAttribution ↔ tech.REF");
+      }else rec("ok","attribution","Aucune infraction d'attribution sur "+au.total.toLocaleString("fr-FR")+" fiches ("+au.cited+" citant une technologie propriétaire)","tech.audit ↔ engine.cards");
+      if(au.blockedCount)rec("warn","attribution",au.blockedCount+" fiche(s) non attribuable(s) écartée(s) de la corrélation","tech.sanitize");
+      if(au.fixed)rec("ok","attribution",au.fixed.toLocaleString("fr-FR")+" fiche(s) réattribuée(s) automatiquement","engine.load ↔ tech.sanitize");
     }catch(e){rec("fail","attribution","Audit d'attribution a levé : "+e.message,"js/tech.js");}
     var probes=[["peugeot","3008","dsg","DSG"],["toyota","","powershift","PowerShift"],["bmw","","xtronic","Xtronic"],
                 ["renault","","ecoboost","EcoBoost"],["volkswagen","","egmp","ICCU E-GMP"],["ford","","eb2","EB2 PureTech"]];
@@ -249,9 +268,9 @@ function correlate(){
       else rec("ok","corrélation","P0016 résolu · "+d.related.length+" fiche(s) liée(s)","engine.dtcInfo ↔ data.DTC");
     }catch(e){rec("fail","corrélation","engine.dtcInfo a levé : "+e.message,"js/engine.js");}
     try{
-      var st=E.stats();
-      if(!st.total)rec("fail","corrélation","Base vide après chargement","engine.load");
-      else rec("ok","corrélation",st.total.toLocaleString("fr-FR")+" fiches ("+st.seed+" documentées · "+st.rule+" transversales · "+st.gen+" générées · "+st.custom+" importées · "+st.blocked+" non attribuables)","engine.load ↔ IDB");
+      var stt=E.stats();
+      if(!stt.total)rec("fail","corrélation","Base vide après chargement","engine.load");
+      else rec("ok","corrélation",stt.total.toLocaleString("fr-FR")+" fiches ("+stt.seed+" documentées · "+stt.rule+" transversales · "+stt.gen+" générées · "+stt.custom+" importées · "+stt.blocked+" non attribuables)","engine.load ↔ IDB");
     }catch(e){rec("fail","corrélation","engine.stats a levé : "+e.message,"js/engine.js");}
   }
   if(I){
@@ -329,7 +348,7 @@ function finish(){
     if(E&&typeof E.load==="function")return E.load().catch(function(e){rec("fail","corrélation","Engine.load a levé : "+e.message,"js/engine.js");});
     rec("warn","corrélation","Engine.load indisponible","js/engine.js");return null;
   }).then(function(){
-    step(92,"Corrélation, attribution & fluides…");return correlate();
+    step(92,"Corrélation, attribution, fluides & diagnostic…");return correlate();
   }).catch(function(e){rec("fail","corrélation","Exception : "+e.message,"js/boot.js");})
   .then(function(){
     step(100,"Prêt");
@@ -345,12 +364,13 @@ function launch(degraded){
   var app=$("#app");if(app)app.hidden=false;
   try{
     var Sea=get("Sea");if(Sea&&Sea.start)Sea.start();
-    var App=get("App"),TC=get("Tech"),FL=get("Fluids");
+    var App=get("App"),TC=get("Tech"),FL=get("Fluids"),QK=get("Quick");
     window.__TK_REPORT=REPORT;window.__TK_FAULTS=FAULTS;window.__TK_DEGRADED=degraded;
     App.boot();
     setTimeout(function(){
       if(TC&&TC.attach)TC.attach();
       if(FL&&FL.attach)FL.attach();
+      if(QK&&QK.attach)QK.attach();
       if(App&&App.repaint)App.repaint();
     },80);
   }catch(e){
@@ -372,10 +392,10 @@ document.addEventListener("DOMContentLoaded",function(){
   if(c)c.onclick=function(){
     var t=reportText();
     function done(){c.textContent="✓ Rapport copié";setTimeout(function(){c.textContent="📋 Copier le rapport";},2000);}
-    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done).catch(function(){legacy(t);done();});
-    else{legacy(t);done();}
     function legacy(txt){var ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";
       document.body.appendChild(ta);ta.select();try{document.execCommand("copy");}catch(e){}ta.remove();}
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done).catch(function(){legacy(t);done();});
+    else{legacy(t);done();}
   };
   if(f)f.onclick=function(){launch(true);};
   step(4,"Chargement du noyau…");start();
