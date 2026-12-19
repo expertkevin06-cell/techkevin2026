@@ -27,7 +27,6 @@ function saveBlob(name,blob){
 }
 var TIER_COLOR={100:"#12e3b2",85:"#9dff3d",80:"#31d0ff",70:"#31d0ff",60:"#ffb020",45:"#a06bff",30:"#7ba7bf"};
 
-/* Garde-fous de confidentialité : un tiers consulte, n'extrait rien. */
 function guardData(){
   if(tier()){toast("🔒 Mode consultation : import, export, copie et téléchargement réservés à l'administrateur","bad");return false;}
   return true;
@@ -49,14 +48,14 @@ var App={
     this.notes=Store.read(CONFIG.K.notes,{})||{};
     this.views=Store.read("tk26.views",[])||[];
     Auth.init().then(function(){
-      return Session.get()?Promise.resolve():Auth.auto();
+      /* Session toujours volatile : le mot de passe est exigé à chaque lancement. */
+      return Promise.resolve();
     }).then(function(){
       self.route();self.startPoll();
       var f=(window.TKBoot&&TKBoot.faults())||[];
       if(window.__TK_DEGRADED)toast("⚠ Mode dégradé — "+f.length+" défaut(s) au démarrage. Voir 🩺","warn");
       else if(tier())toast("👁 Mode consultation : lecture seule, aucune extraction","ok");
       else toast("✅ "+nf(Engine.stats().total)+" fiches · "+nf(DATA.ENGINES.length)+" motorisations prêtes","ok");
-      if(!Session.persisted()&&Session.get()&&!tier())toast("Stockage saturé : session active mais non mémorisée","warn");
       if(admin()&&CONFIG.AUTO_BATCH&&Engine.stats().total<CONFIG.AUTO_TARGET)
         setTimeout(function(){self.runBatch(CONFIG.BATCH,true);},1600);
       window.addEventListener("hashchange",function(){self.route();});
@@ -150,21 +149,22 @@ var App={
     app.hidden=false;
     var regs=Object.keys(DATA.REGIONS).map(function(k){var r=DATA.REGIONS[k];
       return '<span class="tag" style="border-color:'+r.c+';color:'+r.c+'">'+r.flag+' '+r.n+'</span>';}).join("");
-    app.innerHTML='<main style="max-width:520px;padding-top:6vh">'+
+    app.innerHTML='<main style="max-width:520px;padding-top:5vh">'+
     '<div class="card hero" style="text-align:center"><div style="font-size:2.6rem;color:var(--cyan)">⚙</div>'+
     '<h1 style="font-size:1.6rem">Tech<span style="color:var(--cyan)">Kevin2026</span></h1>'+
     '<p class="mut">Banc de diagnostic expert · '+CONFIG.Y0+'–'+CONFIG.Y1+'<br>'+
     nf(DATA.BRANDS.length)+' marques · '+nf(DATA.MODELS.length)+' modèles · '+nf(DATA.ENGINES.length)+' motorisations réelles</p>'+
     '<div class="row" style="justify-content:center;margin-top:.6rem">'+regs+'</div></div>'+
+    '<div class="card" style="border-color:#7a5a12"><div class="row"><span class="pill admin">🔐 Session volatile</span></div>'+
+    '<p class="mut" style="margin-top:.4rem">Le mot de passe est exigé <b>à chaque lancement</b> de l\'application, pour l\'administrateur comme pour les tiers. Aucune session, aucun jeton ni aucune empreinte de connexion n\'est conservé sur cet appareil.</p></div>'+
     '<div class="card"><h2>🔑 Administrateur</h2><p class="mut">Accès total : lots 20 000, import, exports, réglages, gestion des tiers. La base massive est sauvegardée localement sur cet appareil.</p>'+
     '<label>Mot de passe administrateur</label><input id="ap" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="••••••••" spellcheck="false">'+
-    '<label class="row" style="text-transform:none;letter-spacing:0;font-size:.8rem;color:var(--ink2)"><input type="checkbox" id="rem"> Mémoriser sur cet appareil</label>'+
     '<button class="btn blk" id="la" style="margin-top:.6rem">Ouvrir la session administrateur</button><div id="ea"></div></div>'+
     '<div class="card"><h2>👁 Tiers — consultation stricte</h2>'+
     '<p class="mut">Lecture à l\'écran : recherche, corrélation, protocoles, plans d\'entretien. <b style="color:var(--amber)">Aucun import, aucun export, aucune copie, aucun téléchargement, aucune installation, aucune sauvegarde locale.</b></p>'+
     '<label>Mot de passe tiers</label><input id="tp" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="Mot de passe tiers" spellcheck="false">'+
     '<button class="btn ghost blk" id="lt" style="margin-top:.6rem">Entrer en consultation</button><div id="et"></div>'+
-    '<hr style="border-color:var(--line);margin:1rem 0"><label>Code d\'accès reçu</label>'+
+    '<hr style="border-color:var(--line);margin:1rem 0"><label>Code d\'accès nominatif</label>'+
     '<input id="tc" name="'+rn()+'" autocomplete="off" placeholder="TIER-XXXXXX" style="text-transform:uppercase">'+
     '<div class="row" style="margin-top:.5rem"><button class="btn ghost" id="lc" style="flex:1">Valider le code</button>'+
     '<button class="btn ghost" id="rq" style="flex:1">🔔 Demander un accès</button></div><div id="ec"></div></div>'+
@@ -176,24 +176,24 @@ var App={
     wipe();setTimeout(wipe,150);setTimeout(wipe,600);
     function enter(ok,box,okMsg){
       if(!ok){box.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Mot de passe ou code incorrect.</div>';return;}
-      if(!Session.get()){box.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Session refusée par le stockage. Purgez le cache puis réessayez.</div>';return;}
+      if(!Session.get()){box.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Session refusée. Réessayez.</div>';return;}
       box.innerHTML='<div class="mut" style="color:var(--teal);margin-top:.4rem">✓ '+okMsg+' — ouverture…</div>';
       nav("#/bench");
       setTimeout(function(){if(!document.querySelector("#app .top"))self.route();},120);
     }
     $("#la").onclick=function(){
       var b=$("#ea");b.innerHTML='<div class="mut" style="margin-top:.4rem">Vérification…</div>';
-      Auth.loginAdmin($("#ap").value,$("#rem").checked).then(function(ok){enter(ok,b,"Session administrateur ouverte");})
+      Auth.loginAdmin($("#ap").value,false).then(function(ok){enter(ok,b,"Session administrateur ouverte (volatile)");})
         .catch(function(e){b.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">'+esc(e.message)+'</div>';});
     };
     $("#ap").onkeydown=function(e){if(e.key==="Enter")$("#la").click();};
     $("#lt").onclick=function(){
       var b=$("#et");b.innerHTML='<div class="mut" style="margin-top:.4rem">Vérification…</div>';
-      Auth.loginTier($("#tp").value).then(function(ok){enter(ok,b,"Mode consultation stricte");})
+      Auth.loginTier($("#tp").value).then(function(ok){enter(ok,b,"Mode consultation stricte (volatile)");})
         .catch(function(e){b.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">'+esc(e.message)+'</div>';});
     };
     $("#tp").onkeydown=function(e){if(e.key==="Enter")$("#lt").click();};
-    $("#lc").onclick=function(){enter(Auth.loginCode($("#tc").value),$("#ec"),"Accès par code validé");};
+    $("#lc").onclick=function(){enter(Auth.loginCode($("#tc").value),$("#ec"),"Accès par code validé (volatile)");};
     $("#tc").onkeydown=function(e){if(e.key==="Enter")$("#lc").click();};
     $("#rq").onclick=function(){self.requestModal();};
     this.bind();
@@ -687,10 +687,6 @@ var App={
     hist.map(function(h){return '<tr><td class="mut">'+new Date(h.at).toLocaleString("fr-FR")+'</td><td>'+esc(h.file)+'</td>'+
     '<td><span class="tag c">'+esc(h.format)+'</span></td><td><b>+'+h.added+'</b></td><td>'+h.merged+'</td></tr>';}).join("")+'</tbody></table></div>'
     :'<p class="mut">Aucun import effectué.</p>')+'</div>'+
-    '<div class="card"><h2>📋 Formats acceptés</h2>'+
-    '<details><summary>Base complète (objet multi-clés)</summary><pre class="fmt">{\n  "brands":  [{ "name":"Renault", "region":"fr" }],\n  "models":  [{ "brand":"Renault", "model":"Clio V", "y0":2019 }],\n  "engines": [{ "brand":"Renault", "model":"Clio V", "engine":"1.0 TCe", "energy":"Essence", "power":90 }],\n  "faults":  [{ "code":"P0300", "title":"Ratés d\'allumage", "severity":3,\n                "symptoms":["Ratés","Voyant moteur"], "proto":["Contrôle bougies","Compression"],\n                "brands":["Renault"], "organs":["allu"], "engine":"1.0 TCe", "power":90 }]\n}</pre></details>'+
-    '<details><summary>CSV avec en-têtes</summary><pre class="fmt">brand,model,engine,energy,power\nRenault,Clio V,1.0 TCe,Essence,90\nDacia,Spring,Électrique,Électrique,65</pre></details>'+
-    '<p class="mut" style="margin-top:.6rem">Alias acceptés : marque/brand, modele/model, motorisation/engine, puissance/power, energie/fuel, dtc/code, titre/title, risque/risk, solution/fix, protocole/proto…</p></div>'+
     this.seaDock();
   },
 
@@ -699,7 +695,7 @@ var App={
     var tabs=[["lots","⚡ Lots 20 000"],["tiers","👥 Tiers & demandes"],["data","🗄 Données"],["audit","📜 Audit"]];
     var self=this;
     return '<div class="card hero"><div class="row"><h1>🛠 Administration</h1><div class="sp"></div>'+
-    '<span class="pill admin">Session administrateur · persistance locale active</span></div>'+
+    '<span class="pill admin">Session administrateur · volatile · persistance base active</span></div>'+
     '<div class="seg" style="margin-top:.6rem">'+tabs.map(function(t){return '<button data-a="atab" data-t="'+t[0]+'" aria-pressed="'+(self.adminTab===t[0])+'">'+t[1]+'</button>';}).join("")+'</div></div>'+
     '<div id="admin-body"></div>'+this.seaDock();
   },
@@ -708,7 +704,7 @@ var App={
     var st=Engine.stats(),meta=Store.read(CONFIG.K.meta,{batches:0,next:0}),ss=Store.status();
     if(this.adminTab==="lots"){
       el.innerHTML='<div class="card"><h2>⚡ Génération par lots de 20 000 fiches</h2>'+
-      '<p class="mut">Chaque lot étend la base corrélée : motorisation réelle × organe compatible × mode de défaillance, avec plage de puissance, fenêtre de production, DTC liés, protocole de remise en état, pièces, temps et coût. Persistance IndexedDB réservée à cette session administrateur.</p>'+
+      '<p class="mut">Chaque lot étend la base corrélée : motorisation réelle × organe compatible × mode de défaillance, avec plage de puissance, fenêtre de production, DTC liés, protocole de remise en état, pièces, temps et coût. Persistance IndexedDB réservée aux sessions administrateur.</p>'+
       '<div class="grid g3" style="margin-top:.7rem">'+
       '<div class="card stat" style="margin:0"><b>'+nf(st.total)+'</b><span>Fiches en base</span></div>'+
       '<div class="card stat" style="margin:0"><b>'+meta.batches+'</b><span>Lots générés</span></div>'+
@@ -717,13 +713,13 @@ var App={
       '<select id="batch-n" style="max-width:180px"><option value="20000">20 000 fiches</option><option value="40000">40 000 fiches</option><option value="60000">60 000 fiches</option><option value="5000">5 000 (test)</option></select>'+
       '<button class="btn warn" data-a="batch-go" '+(this.busy?"disabled":"")+'>⚡ Lancer le lot</button></div>'+
       '<div id="batch-prog" style="margin-top:.7rem"></div>'+
-      '<p class="mut" style="margin-top:.5rem">Persistance : '+(IDB.available()?"IndexedDB active":"IndexedDB indisponible — fiches en mémoire")+' · stockage local '+Math.round(ss.bytes/1024)+' Ko.</p></div>';
+      '<p class="mut" style="margin-top:.5rem">Persistance base : '+(IDB.available()?"IndexedDB active":"IndexedDB indisponible — fiches en mémoire")+' · stockage local '+Math.round(ss.bytes/1024)+' Ko · session : volatile.</p></div>';
       return;
     }
     if(this.adminTab==="tiers"){
       var reqs=Auth.requests(),tiers=Auth.tiers();
       el.innerHTML='<div class="card"><h2>👥 Demandes d\'accès ('+reqs.length+')</h2>'+
-      '<p class="mut">Un tiers accède en consultation stricte avec le mot de passe partagé ou un code nominatif : lecture seule, aucune extraction, aucune persistance sur son appareil.</p>'+
+      '<p class="mut">Un tiers accède en consultation stricte avec le mot de passe partagé ou un code nominatif : lecture seule, aucune extraction, aucune persistance, mot de passe redemandé à chaque lancement.</p>'+
       (reqs.length?'<div class="scroll" style="margin-top:.5rem"><table><thead><tr><th>Réf</th><th>Nom</th><th>Usage</th><th>Statut</th><th>Action</th></tr></thead><tbody>'+
       reqs.map(function(r){
         var badge=r.status==="granted"?'<span class="tag g">accordé</span>':r.status==="denied"?'<span class="tag r">refusé</span>':'<span class="tag a">en attente</span>';
@@ -740,7 +736,7 @@ var App={
     }
     if(this.adminTab==="data"){
       el.innerHTML='<div class="card"><h2>🗄 Données & sauvegarde locale</h2>'+
-      '<p class="mut">La base massive (lots, imports, réattributions) est sauvegardée localement uniquement pour les sessions administrateur. Les sessions tiers ne lisent ni n\'écrivent jamais ces données.</p>'+
+      '<p class="mut">La base massive (lots, imports, réattributions) est sauvegardée localement uniquement pour les sessions administrateur. Les sessions tiers ne lisent ni n\'écrivent jamais ces données. La session de connexion, elle, reste toujours volatile.</p>'+
       '<div class="row" style="margin-top:.7rem"><button class="btn" data-a="export-json">⬇️ Export JSON complet</button>'+
       '<button class="btn ghost" data-a="csv">⬇️ Export CSV fiches</button>'+
       '<button class="btn ghost" data-a="template">⬇️ Gabarit d\'import</button>'+
@@ -753,11 +749,11 @@ var App={
       '<div class="grid g3" style="margin-top:.6rem">'+
       '<div class="card stat" style="margin:0"><b>'+nf(st.dtc)+'</b><span>Codes DTC</span></div>'+
       '<div class="card stat" style="margin:0"><b>'+Math.round(ss.bytes/1024)+' Ko</b><span>Stockage local</span></div>'+
-      '<div class="card stat" style="margin:0"><b>'+(ss.persistent?"active":"mémoire")+'</b><span>Persistance</span></div></div>'+
+      '<div class="card stat" style="margin:0"><b>'+(ss.persistent?"active":"mémoire")+'</b><span>Persistance base</span></div></div>'+
       '<div class="row" style="margin-top:.7rem"><button class="btn ghost sm" data-a="free-space">🧹 Libérer de l\'espace disque</button></div></div>'+
       '<div class="card"><h2>🔐 Session & mots de passe</h2>'+
-      '<p class="mut">Administrateur : mot de passe unique, accès total et persistance. Tiers : mot de passe de consultation stricte, codes nominatifs révocables à distance.</p>'+
-      '<button class="btn ghost" data-a="forget" style="margin-top:.6rem">Oublier cet appareil</button></div>';
+      '<p class="mut">Mot de passe exigé à chaque lancement, sans exception. Administrateur : accès total et persistance de la base. Tiers : consultation stricte, codes nominatifs révocables à distance.</p>'+
+      '<button class="btn ghost" data-a="forget" style="margin-top:.6rem">Effacer toute mémorisation résiduelle</button></div>';
       return;
     }
     if(this.adminTab==="audit"){
@@ -830,7 +826,7 @@ var App={
     '<div class="card stat" style="margin:0"><b>'+nf(Engine.stats().total)+'</b><span>Fiches</span></div>'+
     '<div class="card stat" style="margin:0"><b>'+nf(DATA.ENGINES.length)+'</b><span>Motorisations</span></div>'+
     '<div class="card stat" style="margin:0"><b>'+nf(Object.keys(DATA.DTC).length)+'</b><span>Codes DTC</span></div></div>'+
-    '<p class="mut" style="margin-top:.5rem">Rôle : '+(Session.role()||"aucun")+' · persistance locale : '+(ss.persistent?"active":"désactivée (consultation ou disque saturé)")+' · IndexedDB base massive : '+(IDB.gated("cards")?"verrouillée (tiers)":(IDB.available()?"active":"indisponible"))+' · version '+CONFIG.VERSION+'</p></div>';
+    '<p class="mut" style="margin-top:.5rem">Rôle : '+(Session.role()||"aucun")+' · session : volatile (mot de passe à chaque lancement) · persistance base : '+(ss.persistent?"active (admin)":"désactivée")+' · IndexedDB base massive : '+(IDB.gated("cards")?"verrouillée (tiers)":(IDB.available()?"active":"indisponible"))+' · version '+CONFIG.VERSION+'</p></div>';
   },
 
   bind:function(){
@@ -1117,7 +1113,7 @@ document.addEventListener("click",function(e){
     if(!guardData())return;
     if(!confirm("Réinitialiser la base sur le noyau documenté ? Les fiches générées et importées seront retirées (action annulable)."))return;
     S.resetDB();return;}
-  if(a==="forget"){Auth.forget();toast("Mémorisation d'appareil effacée","ok");if(S.view==="admin")S.renderAdminBody();return;}
+  if(a==="forget"){Auth.forget();toast("Mémorisation résiduelle effacée","ok");if(S.view==="admin")S.renderAdminBody();return;}
   if(a==="rerun"){toast("Tests en cours…");SelfTest.run().then(function(){
     S.repaint();
     var f=SelfTest.fails();toast(f.length?"⚠ "+f.length+" test(s) en écart":"✅ Tous les tests fonctionnels passent",f.length?"warn":"ok");});
