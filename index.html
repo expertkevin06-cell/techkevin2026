@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/icons/icon.svg">
-<link rel="stylesheet" href="css/style.css?v=5.2.0">
+<link rel="stylesheet" href="css/style.css?v=5.3.0">
 </head>
 <body>
 <canvas id="sea" aria-hidden="true"></canvas>
@@ -53,20 +53,25 @@
 
 <script>
 /* ══════════════════════════════════════════════════════════════════════
-   GARDE D'AUTHENTIFICATION UNIVERSELLE (tous navigateurs)
-   Le mot de passe est exigé à chaque lancement. Deux vecteurs de
-   contournement sont neutralisés ici, avant même le chargement du noyau :
-   1. Reprise depuis le cache de navigation (bfcache : Firefox, Safari,
-      Chrome selon les cas) → rechargement forcé, donc re-authentification.
-   2. Toute session ou mémorisation de connexion persistée par une version
-      antérieure est purgée immédiatement.
+   GARDE D'AUTHENTIFICATION UNIVERSELLE — exécutée AVANT tout module.
+   1. Purge toute session ou mémorisation de connexion héritée, quel que
+      soit le navigateur et quelle que soit la version antérieure installée.
+   2. Détecte un changement de build : si des fichiers anciens (ou un
+      service worker ancien) sont encore en cache, ils sont détruits puis la
+      page est rechargée UNE fois, afin que la nouvelle garde s'applique.
+      C'est ce qui empêchait l'application de s'ouvrir directement en mode
+      administrateur sans redemander le mot de passe.
+   3. Ré-enregistre le service worker courant uniquement après un boot propre.
    ══════════════════════════════════════════════════════════════════════ */
 (function () {
-  var SESSION_KEYS = ["tk26.ses", "tk26.rem", "tk_session_v1", "tk_remember_v1", "tk3.ses", "tk3.rem", "kf.ses", "tk.ses", "tk.rem"];
+  var BUILD = "5.3.0";
+  var KEY = "__tk_build";
+
   function scrub() {
     try {
-      var kill = [], i, k;
-      for (i = 0; i < SESSION_KEYS.length; i++) kill.push(SESSION_KEYS[i]);
+      var kill = ["tk26.ses", "tk26.rem", "tk_session_v1", "tk_remember_v1",
+        "tk3.ses", "tk3.rem", "kf.ses", "tk.ses", "tk.rem"];
+      var i, k;
       for (i = 0; i < localStorage.length; i++) {
         k = localStorage.key(i);
         if (k && /(tk|kf)[0-9a-z_]*\.(ses|rem)$/.test(k)) kill.push(k);
@@ -75,16 +80,63 @@
     } catch (e) { }
   }
   scrub();
+  window.__TK_SCRUB = scrub;
+  window.__TK_BUILD = BUILD;
 
-  /* Reprise bfcache / onglet restauré à l'identique : on force un boot neuf. */
+  var prev = null;
+  try { prev = localStorage.getItem(KEY); } catch (e) { }
+  var mismatch = prev !== BUILD;
+  try { localStorage.setItem(KEY, BUILD); } catch (e) { }
+
+  function purgeSWAndCaches() {
+    var jobs = [];
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+      jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+        return Promise.all(rs.map(function (r) { return r.unregister().catch(function () { }); }));
+      }).catch(function () { }));
+    }
+    if (window.caches && caches.keys) {
+      jobs.push(caches.keys().then(function (ks) {
+        return Promise.all(ks.map(function (k) { return caches.delete(k).catch(function () { }); }));
+      }).catch(function () { }));
+    }
+    return Promise.all(jobs);
+  }
+
+  function registerSW() {
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("sw.js").catch(function () { });
+      });
+    }
+  }
+
+  if (mismatch) {
+    /* Anciens fichiers / ancien SW en cache : on détruit tout puis on
+       recharge une seule fois (garde anti-boucle par onglet). */
+    purgeSWAndCaches().then(function () {
+      var done = false;
+      try {
+        if (sessionStorage.getItem("__tk_rl") !== "1") {
+          sessionStorage.setItem("__tk_rl", "1");
+          done = true;
+          location.replace(location.href);
+        }
+      } catch (e) { }
+      if (!done) { try { sessionStorage.removeItem("__tk_rl"); } catch (e) { } registerSW(); }
+    });
+  } else {
+    try { sessionStorage.removeItem("__tk_rl"); } catch (e) { }
+    registerSW();
+  }
+
+  /* Reprise bfcache / onglet gelé restauré : re-authentification forcée. */
   window.addEventListener("pageshow", function (e) {
     if (e && e.persisted) {
       scrub();
       setTimeout(function () { location.reload(); }, 0);
     }
   });
-  /* Certains navigateurs restaurent sans marquer persisted : si le document
-     revient visible après avoir été gelé, on ré-authentifie aussi. */
   var frozenAt = 0;
   document.addEventListener("freeze", function () { frozenAt = Date.now(); });
   document.addEventListener("visibilitychange", function () {
@@ -94,10 +146,9 @@
       location.reload();
     }
   });
-  window.__TK_SCRUB = scrub;
 })();
 </script>
 
-<script src="js/boot.js?v=5.2.0"></script>
+<script src="js/boot.js?v=5.3.0"></script>
 </body>
 </html>
