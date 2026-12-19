@@ -1,10 +1,12 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   STOCKAGE RÉSILIENT + SESSION VOLATILE + CONFIDENTIALITÉ PAR RÔLE
-   · La SESSION n'est JAMAIS écrite sur le disque, sur AUCUN navigateur :
-     le mot de passe est exigé à chaque lancement (Chrome, Firefox, Edge,
-     Safari, APK WebView). Au chargement, toute session ou mémorisation
-     persistée — y compris par des versions antérieures — est purgée.
+   STOCKAGE RÉSILIENT + SESSION VOLATILE VERROUILLÉE + RÔLES
+   · La SESSION n'existe qu'en mémoire et est détruite :
+       – à chaque chargement (scrub des clés héritées),
+       – à chaque passage en arrière-plan / suspension (verrou index.html),
+       – à chaque fermeture d'onglet ou d'APK.
+     Le mot de passe est donc exigé à CHAQUE ouverture, sans exception,
+     sur Chrome, Firefox, Edge, Safari et dans l'APK WebView.
    · Administrateur (Kevin83600) : persistance locale de la base massive
      (IndexedDB « cards », imports, lots, notes, vues, ambiance).
    · Tiers (Expert83) : consultation en mémoire uniquement ; aucune
@@ -194,12 +196,12 @@ var IDB = (function () {
   };
 })();
 
-/* ══════════════ SESSION — mémoire seule, mot de passe à chaque lancement ══════════════
-   Identique sur tous les navigateurs : aucune session n'est lue depuis le
-   disque, aucune n'y est écrite. Un reload, un onglet restauré ou une
-   reprise bfcache repartent toujours de zéro et réaffichent l'écran de
-   connexion. Le scrub ci-dessous nettoie aussi les clés héritées des
-   versions antérieures (tk_session_v1, tk_remember_v1, tk3.*, kf.*). */
+/* ══════════════ SESSION — mémoire seule, verrouillée à chaque fermeture ══════════════
+   get/set/clear/lock en mémoire uniquement. Aucune lecture ni écriture
+   disque : un reload, un onglet restauré, une reprise bfcache ou une
+   reprise d'APK repartent toujours de zéro et réaffichent l'écran de
+   connexion. Le scrub nettoie aussi les clés héritées des versions
+   antérieures (tk_session_v1, tk_remember_v1, tk3.*, kf.*). */
 var Session = (function () {
   var cur = null;
   (function scrub() {
@@ -219,6 +221,8 @@ var Session = (function () {
     get: function () { return cur; },
     set: function (o) { cur = (o && o.role) ? o : null; },
     clear: function () { cur = null; },
+    /* Verrou explicite appelé par index.html à chaque arrière-plan. */
+    lock: function () { cur = null; return true; },
     role: function () { return cur ? cur.role : null; },
     admin: function () { return this.role() === "admin"; },
     tier: function () { return this.role() === "tier"; },
