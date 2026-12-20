@@ -1,20 +1,19 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   SERVICE WORKER — cache tk26-v14
+   SERVICE WORKER — cache tk26-v15
    · Network-first strict pour le code, les pages, le manifeste et les
-     styles : aucun navigateur ni aucune APK ne peut exécuter une version
-     antérieure (qui contournerait le verrou d'authentification).
+     styles : aucune version antérieure ne peut être exécutée.
    · À l'installation, tous les caches antérieurs sont détruits.
    · Hors ligne : repli cache pour les assets, offline.html pour la
-     navigation.
+     navigation. L'analyse photo est 100 % locale : aucun réseau requis.
    ══════════════════════════════════════════════════════════════════════ */
-var CACHE = "tk26-v14";
-var BUILD = "5.7.0";
+var CACHE = "tk26-v15";
+var BUILD = "5.8.0";
 var ASSETS = ["./", "./index.html", "./offline.html", "./manifest.json", "./css/style.css",
   "./js/boot.js", "./js/config.js", "./js/store.js", "./js/data.js", "./js/catalog-plus.js",
   "./js/tech.js", "./js/engine.js", "./js/fluids.js", "./js/specs.js", "./js/quick.js",
-  "./js/auth.js", "./js/bus.js", "./js/io.js", "./js/sea.js", "./js/selftest.js", "./js/app.js",
-  "./assets/icons/icon.svg"];
+  "./js/photo.js", "./js/auth.js", "./js/bus.js", "./js/io.js", "./js/sea.js",
+  "./js/selftest.js", "./js/app.js", "./assets/icons/icon.svg"];
 
 function bust(u) {
   return u + (u.indexOf("?") >= 0 ? "&" : "?") + "b=" + BUILD;
