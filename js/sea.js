@@ -1,19 +1,13 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
    FOND D'ÉCRAN — CASCADE D'EAU VIVE RÉALISTE (canvas 2D)
-   Scène composée en couches :
-     · décor pré-rendu : falaises rocheuses stratifiées, lèvre de chute,
-       halo lumineux, ciel de sous-bois (teinte réglable)
-     · chute : nappe de filaments ondulants accélérés par la gravité
-     · eau vive : traits de gouttes à vitesse croissante (v = g·t)
-     · impact : mousse bouillonnante, ondes concentriques, éclaboussures
-     · brume : embruns ascendants dérivant avec le vent
-     · bassin : surface ondulée, reflet étiré de la chute, vaguelettes,
-       rochers de premier plan cernés de mousse
-     · vignette + grain (CSS) pour la profondeur
-   Réglages live : vitesse du courant, puissance de chute, densité des
-   filaments, brume & lumière, profondeur du bassin, teinte de l'eau,
-   mousse & écume, dérive des embruns, qualité.
+   Toutes les couleurs sont émises en syntaxe CSS classique à virgules
+   (hsla(h, s%, l%, a) / hsl(h, s%, l%)) : c'est la seule forme acceptée
+   par addColorStop sur TOUS les navigateurs et WebViews. La syntaxe
+   « espaces » était rejetée et provoquait l'échec du démarrage.
+   Scène : falaises, lèvre de chute, filaments accélérés par gravité, traits
+   d'eau vive, mousse d'impact, ondes concentriques, embruns ascendants,
+   bassin avec reflet et rochers de premier plan, vignette.
    API conservée : start / set / get / reset / random / exportPNG.
    ══════════════════════════════════════════════════════════════════════ */
 var Sea = (function () {
@@ -29,6 +23,8 @@ var Sea = (function () {
     var a = seed >>> 0;
     return function () { a = (a + 0x6D2B79F5) >>> 0; var x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
   }
+  function hsl(h, s, l) { return "hsl(" + Math.round(h) + ", " + Math.round(s) + "%, " + Math.round(l) + "%)"; }
+  function hsla(h, s, l, a) { return "hsla(" + Math.round(h) + ", " + Math.round(s) + "%, " + Math.round(l) + "%, " + a + ")"; }
 
   function geom() {
     lipY = Math.round(H * 0.20);
@@ -51,11 +47,11 @@ var Sea = (function () {
     c.lineTo(mirror ? -20 : W + 20, botY + 40);
     c.closePath();
     var g = c.createLinearGradient(mirror ? x1 : x0, topY, mirror ? x0 : x1, botY);
-    g.addColorStop(0, "hsl(" + (hue + 24) + " 14% " + (12 + cfg.glow * 4) + "%)");
-    g.addColorStop(.55, "hsl(" + (hue + 12) + " 16% " + (8 + cfg.depth * 3) + "%)");
-    g.addColorStop(1, "hsl(" + hue + " 20% " + (5 + cfg.depth * 2) + "%)");
+    g.addColorStop(0, hsl(hue + 24, 14, 12 + cfg.glow * 4));
+    g.addColorStop(.55, hsl(hue + 12, 16, 8 + cfg.depth * 3));
+    g.addColorStop(1, hsl(hue, 20, 5 + cfg.depth * 2));
     c.fillStyle = g; c.fill();
-    c.strokeStyle = "hsla(" + (hue + 30) + " 30% 40% .18)";
+    c.strokeStyle = hsla(hue + 30, 30, 40, .18);
     c.lineWidth = 1;
     for (i = 1; i < pts.length; i += 2) {
       c.beginPath();
@@ -75,10 +71,10 @@ var Sea = (function () {
     c.lineTo(cx1 - 60, -10);
     c.closePath();
     var g = c.createLinearGradient(0, -10, 0, lipY);
-    g.addColorStop(0, "hsl(" + (hue + 20) + " 16% " + (14 + cfg.glow * 4) + "%)");
-    g.addColorStop(1, "hsl(" + (hue + 8) + " 18% " + (7 + cfg.depth * 3) + "%)");
+    g.addColorStop(0, hsl(hue + 20, 16, 14 + cfg.glow * 4));
+    g.addColorStop(1, hsl(hue + 8, 18, 7 + cfg.depth * 3));
     c.fillStyle = g; c.fill();
-    c.fillStyle = "hsla(" + (hue + 40) + " 60% 80% .18)";
+    c.fillStyle = hsla(hue + 40, 60, 80, .18);
     c.fillRect(cx1, lipY - 6, cx2 - cx1, 4);
   }
 
@@ -91,14 +87,14 @@ var Sea = (function () {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     var h = cfg.hue, r = srnd(20261219);
     var g = c.createLinearGradient(0, 0, W * .3, H);
-    g.addColorStop(0, "hsl(" + (h + 24) + " 28% " + (9 + cfg.glow * 4) + "%)");
-    g.addColorStop(.5, "hsl(" + (h + 10) + " 24% " + (11 + cfg.depth * 4) + "%)");
-    g.addColorStop(1, "hsl(" + (h - 8) + " 30% " + (6 + cfg.depth * 3) + "%)");
+    g.addColorStop(0, hsl(h + 24, 28, 9 + cfg.glow * 4));
+    g.addColorStop(.5, hsl(h + 10, 24, 11 + cfg.depth * 4));
+    g.addColorStop(1, hsl(h - 8, 30, 6 + cfg.depth * 3));
     c.fillStyle = g; c.fillRect(0, 0, W, H);
     var rg = c.createRadialGradient((cx1 + cx2) / 2, lipY, 8, (cx1 + cx2) / 2, lipY, Math.max(W, H) * .62);
-    rg.addColorStop(0, "hsla(" + (h + 12) + " 85% 72% " + (0.10 + cfg.glow * 0.10) + ")");
-    rg.addColorStop(.5, "hsla(" + (h + 6) + " 70% 60% " + (0.04 + cfg.glow * 0.05) + ")");
-    rg.addColorStop(1, "hsla(0 0% 0% 0)");
+    rg.addColorStop(0, hsla(h + 12, 85, 72, (0.10 + cfg.glow * 0.10).toFixed(3)));
+    rg.addColorStop(.5, hsla(h + 6, 70, 60, (0.04 + cfg.glow * 0.05).toFixed(3)));
+    rg.addColorStop(1, "rgba(0,0,0,0)");
     c.fillStyle = rg; c.fillRect(0, 0, W, H);
     rockFace(c, -20, cx1 + 14, -10, H * .82, h, r, true);
     rockFace(c, cx2 - 14, W + 20, -10, H * .82, h, r, false);
@@ -115,33 +111,25 @@ var Sea = (function () {
     var r = srnd(4242);
     var ns = Math.max(18, Math.round(70 * cfg.density));
     strands = [];
-    for (var i = 0; i < ns; i++) {
-      strands.push({ f: r(), w: 4 + r() * 20, ph: r() * 6.28, sp: .6 + r() * 1.6, a: .18 + r() * .38 });
-    }
+    for (var i = 0; i < ns; i++) strands.push({ f: r(), w: 4 + r() * 20, ph: r() * 6.28, sp: .6 + r() * 1.6, a: .18 + r() * .38 });
     var nd = Math.max(60, Math.round(260 * cfg.density));
     drops = [];
-    for (var j = 0; j < nd; j++) {
-      drops.push({ x: cx1 + r() * (cx2 - cx1), y: lipY + r() * (basinY - lipY), v: 60 + r() * 260, len: 8 + r() * 34, a: .2 + r() * .55 });
-    }
+    for (var j = 0; j < nd; j++) drops.push({ x: cx1 + r() * (cx2 - cx1), y: lipY + r() * (basinY - lipY), v: 60 + r() * 260, len: 8 + r() * 34, a: .2 + r() * .55 });
     var np = Math.max(14, Math.round(70 * cfg.foam * cfg.density));
     sprays = [];
-    for (var k = 0; k < np; k++) {
-      sprays.push({ x: cx1 + r() * (cx2 - cx1), y: basinY - r() * H * .22, r: 12 + r() * 46, vy: -(14 + r() * 46), vx: (r() - .5) * 30, a: .05 + r() * .12 });
-    }
+    for (var k = 0; k < np; k++) sprays.push({ x: cx1 + r() * (cx2 - cx1), y: basinY - r() * H * .22, r: 12 + r() * 46, vy: -(14 + r() * 46), vx: (r() - .5) * 30, a: .05 + r() * .12 });
     var nf2 = Math.max(24, Math.round(150 * cfg.foam));
     foams = [];
-    for (var m = 0; m < nf2; m++) {
-      foams.push({ x: cx1 - 20 + r() * (cx2 - cx1 + 40), y: basinY - 4 + r() * 26, r: 2 + r() * 9, ph: r() * 6.28, sp: 2 + r() * 5 });
-    }
+    for (var m = 0; m < nf2; m++) foams.push({ x: cx1 - 20 + r() * (cx2 - cx1 + 40), y: basinY - 4 + r() * 26, r: 2 + r() * 9, ph: r() * 6.28, sp: 2 + r() * 5 });
     ripples = [];
   }
 
   function drawBasin() {
     var h = cfg.hue;
     var g = ctx.createLinearGradient(0, basinY, 0, H);
-    g.addColorStop(0, "hsl(" + (h + 6) + " 48% " + (20 + cfg.glow * 6) + "%)");
-    g.addColorStop(.35, "hsl(" + h + " 52% " + (13 + cfg.depth * 4) + "%)");
-    g.addColorStop(1, "hsl(" + (h - 12) + " 56% " + (6 + cfg.depth * 3) + "%)");
+    g.addColorStop(0, hsl(h + 6, 48, 20 + cfg.glow * 6));
+    g.addColorStop(.35, hsl(h, 52, 13 + cfg.depth * 4));
+    g.addColorStop(1, hsl(h - 12, 56, 6 + cfg.depth * 3));
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.moveTo(0, basinY);
@@ -152,13 +140,13 @@ var Sea = (function () {
     ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
 
     var rg = ctx.createLinearGradient(0, basinY, 0, H);
-    rg.addColorStop(0, "hsla(" + (h + 14) + " 90% 84% " + (0.22 + cfg.glow * 0.14) + ")");
-    rg.addColorStop(.6, "hsla(" + (h + 8) + " 85% 76% " + (0.06 + cfg.glow * 0.05) + ")");
-    rg.addColorStop(1, "hsla(0 0% 0% 0)");
+    rg.addColorStop(0, hsla(h + 14, 90, 84, (0.22 + cfg.glow * 0.14).toFixed(3)));
+    rg.addColorStop(.6, hsla(h + 8, 85, 76, (0.06 + cfg.glow * 0.05).toFixed(3)));
+    rg.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = rg;
     ctx.fillRect(cx1 - 10, basinY, (cx2 - cx1) + 20, H - basinY);
 
-    ctx.strokeStyle = "hsla(" + (h + 20) + " 90% 88% " + (0.10 + cfg.glow * 0.06) + ")";
+    ctx.strokeStyle = hsla(h + 20, 90, 88, (0.10 + cfg.glow * 0.06).toFixed(3));
     ctx.lineWidth = 1;
     for (var i = 0; i < 26; i++) {
       var yy = basinY + 6 + i * ((H - basinY) / 26);
@@ -177,9 +165,9 @@ var Sea = (function () {
       var x = cx1 + s.f * (cx2 - cx1) + Math.sin(t * s.sp * cfg.speed + s.ph) * (2 + cfg.amp * 3) * cfg.drift;
       var w = s.w * (0.7 + cfg.amp * 0.55);
       var g = ctx.createLinearGradient(0, lipY, 0, basinY);
-      g.addColorStop(0, "hsla(" + (h + 26) + " 95% 92% " + (s.a * 0.45) + ")");
-      g.addColorStop(.35, "hsla(" + (h + 16) + " 92% 88% " + (s.a * 0.85) + ")");
-      g.addColorStop(1, "hsla(" + (h + 8) + " 96% 96% " + (s.a) + ")");
+      g.addColorStop(0, hsla(h + 26, 95, 92, (s.a * 0.45).toFixed(3)));
+      g.addColorStop(.35, hsla(h + 16, 92, 88, (s.a * 0.85).toFixed(3)));
+      g.addColorStop(1, hsla(h + 8, 96, 96, s.a.toFixed(3)));
       ctx.strokeStyle = g;
       ctx.lineWidth = w;
       ctx.lineCap = "round";
@@ -194,8 +182,8 @@ var Sea = (function () {
       ctx.stroke();
     }
     var veil = ctx.createLinearGradient(0, lipY, 0, basinY);
-    veil.addColorStop(0, "hsla(" + (h + 18) + " 90% 90% " + (0.10 + cfg.glow * 0.06) + ")");
-    veil.addColorStop(1, "hsla(" + (h + 10) + " 95% 96% " + (0.22 + cfg.glow * 0.10) + ")");
+    veil.addColorStop(0, hsla(h + 18, 90, 90, (0.10 + cfg.glow * 0.06).toFixed(3)));
+    veil.addColorStop(1, hsla(h + 10, 95, 96, (0.22 + cfg.glow * 0.10).toFixed(3)));
     ctx.fillStyle = veil;
     ctx.fillRect(cx1, lipY, cx2 - cx1, span);
   }
@@ -213,13 +201,11 @@ var Sea = (function () {
         d.v = 60 + Math.random() * 240;
         d.x = cx1 + Math.random() * (cx2 - cx1);
         if (ripples.length < 90) ripples.push({ x: d.x, y: basinY + Math.random() * 10, r: 2, a: .35 + Math.random() * .3 });
-        if (Math.random() < 0.35 && sprays.length < 260) {
-          sprays.push({ x: d.x, y: basinY - 4, r: 6 + Math.random() * 22, vy: -(40 + Math.random() * 110), vx: (Math.random() - .5) * 60, a: .06 + Math.random() * .12 });
-        }
+        if (Math.random() < 0.35 && sprays.length < 260) sprays.push({ x: d.x, y: basinY - 4, r: 6 + Math.random() * 22, vy: -(40 + Math.random() * 110), vx: (Math.random() - .5) * 60, a: .06 + Math.random() * .12 });
         continue;
       }
       var len = d.len * (0.5 + d.v / 620);
-      ctx.strokeStyle = "hsla(" + (h + 22) + " 96% 94% " + (d.a * (0.5 + cfg.glow * 0.4)) + ")";
+      ctx.strokeStyle = hsla(h + 22, 96, 94, (d.a * (0.5 + cfg.glow * 0.4)).toFixed(3));
       ctx.beginPath();
       ctx.moveTo(d.x, d.y);
       ctx.lineTo(d.x + cfg.drift * 2, d.y - len);
@@ -232,12 +218,12 @@ var Sea = (function () {
     for (i = 0; i < foams.length; i++) {
       var f = foams[i];
       var a = (0.30 + 0.30 * Math.abs(Math.sin(t * f.sp + f.ph))) * (0.5 + cfg.foam * 0.6);
-      ctx.fillStyle = "hsla(" + (h + 26) + " 96% 96% " + Math.min(.85, a) + ")";
+      ctx.fillStyle = hsla(h + 26, 96, 96, Math.min(.85, a).toFixed(3));
       ctx.beginPath();
       ctx.arc(f.x + Math.sin(t * f.sp * .7 + f.ph) * 3, f.y + Math.cos(t * f.sp * .5 + f.ph) * 2, f.r * (0.8 + cfg.amp * 0.35), 0, 6.283);
       ctx.fill();
     }
-    ctx.strokeStyle = "hsla(" + (h + 20) + " 95% 92% .55)";
+    ctx.strokeStyle = hsla(h + 20, 95, 92, .55);
     ctx.lineWidth = 1.2;
     for (i = ripples.length - 1; i >= 0; i--) {
       var rp = ripples[i];
@@ -251,9 +237,9 @@ var Sea = (function () {
     }
     ctx.globalAlpha = 1;
     var band = ctx.createLinearGradient(0, basinY - 16, 0, basinY + 22);
-    band.addColorStop(0, "hsla(" + (h + 24) + " 96% 96% 0)");
-    band.addColorStop(.5, "hsla(" + (h + 24) + " 96% 96% " + (0.35 + cfg.foam * 0.3) + ")");
-    band.addColorStop(1, "hsla(" + (h + 24) + " 96% 96% 0)");
+    band.addColorStop(0, hsla(h + 24, 96, 96, 0));
+    band.addColorStop(.5, hsla(h + 24, 96, 96, (0.35 + cfg.foam * 0.3).toFixed(3)));
+    band.addColorStop(1, hsla(h + 24, 96, 96, 0));
     ctx.fillStyle = band;
     ctx.fillRect(cx1 - 26, basinY - 16, (cx2 - cx1) + 52, 38);
   }
@@ -278,8 +264,8 @@ var Sea = (function () {
         continue;
       }
       var g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.r);
-      g.addColorStop(0, "hsla(" + (h + 22) + " 96% 96% " + (s.a * (0.6 + cfg.glow)) + ")");
-      g.addColorStop(1, "hsla(" + (h + 22) + " 96% 96% 0)");
+      g.addColorStop(0, hsla(h + 22, 96, 96, (s.a * (0.6 + cfg.glow)).toFixed(3)));
+      g.addColorStop(1, hsla(h + 22, 96, 96, 0));
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, 6.283);
@@ -292,8 +278,8 @@ var Sea = (function () {
     for (var i = 0; i < rocks.length; i++) {
       var r = rocks[i];
       var g = ctx.createLinearGradient(r.x, r.y - r.h, r.x, r.y + r.h * .4);
-      g.addColorStop(0, "hsl(" + (h + 26) + " 14% " + (16 + cfg.glow * 4) + "%)");
-      g.addColorStop(1, "hsl(" + (h + 6) + " 18% 5%)");
+      g.addColorStop(0, hsl(h + 26, 14, 16 + cfg.glow * 4));
+      g.addColorStop(1, hsl(h + 6, 18, 5));
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.moveTo(r.x - r.w / 2, r.y + r.h * .4);
@@ -301,7 +287,7 @@ var Sea = (function () {
       ctx.quadraticCurveTo(r.x + r.w * .34, r.y - r.h * .9, r.x + r.w / 2, r.y + r.h * .4);
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = "hsla(" + (h + 26) + " 95% 95% " + (0.30 + cfg.foam * 0.3) + ")";
+      ctx.fillStyle = hsla(h + 26, 95, 95, (0.30 + cfg.foam * 0.3).toFixed(3));
       for (var k = 0; k < 12; k++) {
         var bx = r.x - r.w / 2 + (k / 11) * r.w;
         var by = r.y + r.h * .34 + Math.sin(t * 3 + k) * 2.5;
@@ -315,7 +301,7 @@ var Sea = (function () {
   function drawVignette() {
     var v = ctx.createRadialGradient(W * .5, H * .46, Math.min(W, H) * .18, W * .5, H * .5, Math.max(W, H) * .80);
     v.addColorStop(0, "rgba(0,0,0,0)");
-    v.addColorStop(1, "rgba(2,8,16," + (0.42 + cfg.depth * 0.30) + ")");
+    v.addColorStop(1, "rgba(2,8,16," + (0.42 + cfg.depth * 0.30).toFixed(3) + ")");
     ctx.fillStyle = v;
     ctx.fillRect(0, 0, W, H);
   }
