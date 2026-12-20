@@ -60,7 +60,7 @@ var MODULES=[
   {file:"js/bus.js",global:"Bus",kind:"object",label:"Bus de notifications",fns:["publish","poll","events"],soft:true},
   {file:"js/io.js",global:"IO",kind:"object",label:"Import / export / PDF",
    fns:["parse","importFile","exportJSON","exportCSV","cardText","planText","cardPDF","planPDF","template","pdf","download"]},
-  {file:"js/sea.js",global:"Sea",kind:"object",label:"Fond marin animé",
+  {file:"js/sea.js",global:"Sea",kind:"object",label:"Cascade d'eau vive",
    fns:["start","set","get","reset","random","exportPNG"],soft:true},
   {file:"js/selftest.js",global:"SelfTest",kind:"object",label:"Autocontrôle fonctionnel",fns:["run","last","fails"],soft:true},
   {file:"js/app.js",global:"App",kind:"object",label:"Interface applicative",
@@ -117,6 +117,10 @@ function checkContract(m){
   if(ok)rec("ok",m.label,"Contrat valide · "+((m.fns||[]).length)+" fonction(s) · "+((m.keys||[]).length)+" clé(s)",short(m.file));
   return ok;
 }
+function findEngine(pred){
+  for(var i=0;i<DATA.ENGINES.length;i++){var e=DATA.ENGINES[i];if(pred(e))return e;}
+  return null;
+}
 function correlate(){
   var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),CP=get("CatalogPlus"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin");
   if(!C||!D){rec("fail","corrélation","CONFIG ou DATA indisponible","js/boot.js");return Promise.resolve();}
@@ -159,23 +163,43 @@ function correlate(){
     try{
       var v=VN.verify();
       if(v.anomalies.length)rec("fail","vin",v.anomalies.length+" anomalie(s) de localisation : "+v.anomalies.slice(0,3).join(" | "),"vin.verify ↔ data.ENGINES");
-      else rec("ok","corrélation","Vérification robuste VIN : "+v.total+" motorisations résolues, 0 anomalie (bornes croquis, zone, côté, accès)","vin.verify");
-      rec("ok","corrélation","Couverture par règle modèle : "+v.bySource["règle modèle"]+" motorisations ("+Object.keys(v.modelsCovered).length+" modèles distincts) · marque "+v.bySource["règle marque"]+" · segment "+v.bySource["règle segment"],"vin.verify");
-      if(v.genericPct>40)rec("warn","vin",v.genericPct+" % des motorisations résolues hors règle modèle précise","vin.verify");
+      else rec("ok","corrélation","Vérification robuste VIN : "+v.total+" motorisations résolues, 0 anomalie (zone, sens de frappe, lecture, bornes croquis)","vin.verify");
+      var nModel=v.bySource["règle modèle + motorisation"]||0;
+      var nMill=v.bySource["règle modèle + millésimes"]||0;
+      var nBrand=v.bySource["règle marque"]||0;
+      var nSeg=v.bySource["règle segment"]||0;
+      rec("ok","corrélation","Couverture VIN : "+(nModel+nMill)+" par règle modèle ("+Object.keys(v.modelsCovered).length+" modèles distincts) · "+nBrand+" par marque · "+nSeg+" par segment","vin.verify");
+      if(v.genericPct>20)rec("warn","vin",v.genericPct+" % des motorisations résolues par règle de segment seulement","vin.verify");
+      else rec("ok","corrélation","Part hors règle modèle limitée à "+v.genericPct+" % (segment uniquement)","vin.verify");
       if(v.evTotal&&!v.evNoConsign)rec("ok","corrélation",v.evTotal+" véhicules électrifiés avec point de consignation HT, attente et EPI complets","vin.CONSIGN ↔ data.ENGINES");
       else if(v.evNoConsign)rec("fail","vin",v.evNoConsign+" véhicule(s) électrifié(s) sans consignation complète","vin.resolve ↔ motorisations EV/PHEV");
-      var p208=VN.resolve(D.ENGINES.find(function(e){return e.brand==="peugeot"&&/208/.test(e.modelName);})||D.ENGINES[0]);
-      var pTesla=VN.resolve(D.ENGINES.find(function(e){return e.brand==="tesla"&&/model 3|model y/.test(e.modelName);})||D.ENGINES[0]);
-      if(p208.source!=="règle modèle")rec("warn","vin","Peugeot 208 non résolu par règle modèle ("+p208.source+")","vin.VIN_RULES");
-      else rec("ok","corrélation","Peugeot 208 → "+p208.vin.zone+" ("+p208.ref+")","vin.resolve");
-      if(pTesla.source!=="règle modèle")rec("warn","vin","Tesla Model 3/Y non résolu par règle modèle ("+pTesla.source+")","vin.VIN_RULES");
-      else rec("ok","corrélation","Tesla Model 3/Y → "+pTesla.vin.zone+" ("+pTesla.ref+")","vin.resolve");
     }catch(e){rec("fail","vin","vin.verify a levé : "+e.message,"js/vin.js");}
+    var p208=findEngine(function(e){return e.brand==="peugeot"&&String(e.modelName).toLowerCase().indexOf("208")>=0;});
+    if(p208){
+      var r208=VN.resolve(p208);
+      if(r208.source.indexOf("règle modèle")===0)rec("ok","corrélation","Peugeot 208 → "+r208.vin.zone+" ("+r208.ref+")","vin.resolve");
+      else rec("fail","vin","Peugeot 208 non résolu par règle modèle ("+r208.source+")","vin.VIN_RULES");
+    }
+    var tesla=findEngine(function(e){return e.brand==="tesla"&&/model 3|model y/i.test(e.modelName);});
+    if(tesla){
+      var rt=VN.resolve(tesla);
+      if(rt.source.indexOf("règle modèle")===0)rec("ok","corrélation","Tesla Model 3/Y → "+rt.vin.zone+" ("+rt.ref+")","vin.resolve");
+      else rec("fail","vin","Tesla Model 3/Y non résolu par règle modèle ("+rt.source+")","vin.VIN_RULES");
+    }else rec("ok","corrélation","Aucune Tesla Model 3/Y au catalogue : sonde VIN Tesla ignorée","vin.resolve");
+    var p3008=findEngine(function(e){return e.brand==="peugeot"&&/3008/.test(e.modelName)&&e.y1<=2023;});
+    if(p3008){
+      var r3=VN.resolve(p3008);
+      var ok3=r3.source.indexOf("règle modèle")===0&&r3.vin.orient==="verticale"&&/tourelle/i.test(r3.vin.zone);
+      if(ok3)rec("ok","corrélation","Peugeot 3008 II (2016-2023) → tourelle d'amortisseur AV droit, frappe verticale, visible de face","vin.VIN_RULES");
+      else rec("fail","vin","Peugeot 3008 II : emplacement non conforme ("+r3.vin.zone+" / "+r3.vin.orient+")","vin.VIN_RULES");
+    }
     try{
-      var probe=D.ENGINES.find(function(e){return e.ev;});
-      var svg=VN.sketch(VN.resolve(probe).vin,"#31d0ff","test");
-      if(svg.indexOf("<svg")<0||svg.indexOf("circle")<0)rec("fail","vin","Croquis SVG invalide","vin.sketch");
-      else rec("ok","corrélation","Génération de croquis SVG opérationnelle (vue de dessus + zoom)","vin.sketch");
+      var probe=findEngine(function(e){return e.ev;});
+      if(probe){
+        var svg=VN.sketch(VN.resolve(probe).vin,"#31d0ff","test");
+        if(svg.indexOf("<svg")<0||svg.indexOf("circle")<0)rec("fail","vin","Croquis SVG invalide","vin.sketch");
+        else rec("ok","corrélation","Génération de croquis SVG opérationnelle (vue de dessus + zoom)","vin.sketch");
+      }
     }catch(e){rec("fail","vin","vin.sketch a levé : "+e.message,"js/vin.js");}
   }
 
@@ -282,7 +306,7 @@ function correlate(){
                 ["renault","","ecoboost","EcoBoost"],["volkswagen","","egmp","ICCU E-GMP"],["ford","","eb2","EB2 PureTech"]];
     probes.forEach(function(p){
       try{
-        var eng=D.ENGINES.find(function(e){return e.brand===p[0]&&(!p[1]||e.model.indexOf(p[1])>=0);});
+        var eng=findEngine(function(e){return e.brand===p[0]&&(!p[1]||String(e.modelName).toLowerCase().indexOf(p[1].toLowerCase())>=0);});
         if(!eng)return;
         var cards=E.correlate([eng],{brand:eng.brand,model:eng.model});
         var leak=cards.filter(function(c){return TC.info(c.title+" "+c.sym).keys.indexOf(p[2])>=0;});
@@ -304,8 +328,8 @@ function correlate(){
         else rec("ok","attribution","Générateur étanche · aucune technologie étrangère sur 40 fiches","engine.generate ↔ tech.REF");
       }
     }catch(e){rec("fail","corrélation","engine.generate a levé : "+e.message,"js/engine.js");}
-    var ev2=D.ENGINES.find(function(x){return x.fuel==="Électrique";});
-    var th2=D.ENGINES.find(function(x){return x.fuel==="Diesel";});
+    var ev2=findEngine(function(x){return x.fuel==="Électrique";});
+    var th2=findEngine(function(x){return x.fuel==="Diesel";});
     try{
       if(ev2){
         var ce=E.correlate([ev2],{brand:ev2.brand,model:ev2.model});
@@ -430,10 +454,11 @@ function launch(degraded){
   var b=$("#boot");if(b){b.classList.add("off");setTimeout(function(){if(b.parentNode)b.remove();},600);}
   var app=$("#app");if(app)app.hidden=false;
   try{
-    var Sea=get("Sea");if(Sea&&Sea.start)Sea.start();
+    var Sea=get("Sea");
     var App=get("App"),TC=get("Tech"),FL=get("Fluids"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin");
     window.__TK_REPORT=REPORT;window.__TK_FAULTS=FAULTS;window.__TK_DEGRADED=degraded;
     App.boot();
+    if(Sea&&Sea.start)Sea.start();
     setTimeout(function(){
       if(SP&&SP.attach)SP.attach();
       if(VN&&VN.attach)VN.attach();
