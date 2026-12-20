@@ -1,28 +1,15 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
    FRAPPE À FROID VIN + CONSIGNATION HT — LOCALISATION EXACTE PAR VÉHICULE
-   Résolution à 5 niveaux, du plus précis au plus générique :
-     1. règle MODÈLE + MOTORISATION  (marque + modèle + famille/code/énergie)
-     2. règle MODÈLE + MILLÉSIMES    (marque + modèle + plage d'années)
-     3. règle MARQUE                 (position constructeur par défaut)
-     4. règle SEGMENT                (châssis échelle, utilitaire, EV frunk…)
-     5. générique                    (tablier droit, à confirmer RT)
-   Chaque emplacement porte sa géométrie réelle d'atelier :
-     zone (tourelle AV droit, tablier/pare-feu, plancher passager sous tapis,
-     puits de roue de secours, seuil/pied de milieu, longeron châssis,
-     cuvette de frunk, plancher de coffre), sens de frappe (verticale /
-     horizontale / inclinée), condition de lecture réelle, côté, accès,
-     outil, et coordonnées pour le croquis vue de dessus.
-   Exemples validés :
-     · Peugeot 3008 II 2018 (tous moteurs) → tourelle d'amortisseur AV droit,
-       frappe verticale, visible de face capot ouvert.
-     · Peugeot 3008 III / e-3008 2024+ (STLA) → plancher passager AV sous tapis.
-     · VW Golf / Tiguan / Octavia (MQB) → puits de roue de secours, horizontale.
-     · VW ID.3 / ID.4 / Enyaq (MEB) → plancher de coffre AR sous tapis.
-     · BMW / Mini (tous) → dôme / tourelle AV droit, verticale.
-     · Ford Ranger / F-150, Hilux, D-Max → longeron châssis droit, horizontale.
-   Vin.verify() contrôle TOUT le catalogue (zone + sens + lecture + bornes du
-   croquis + consignation HT des électrifiés) et alimente le rapport de boot.
+   · Résolution insensible à la casse et aux accents sur le NOM DE MODÈLE :
+     « Model 3 », « Série 1 », « ID.3 », « e-208 »… sont appariés aux règles.
+   · 4 niveaux : règle modèle+motorisation → règle modèle+millésimes →
+     règle marque → règle segment/générique. La source retenue est affichée.
+   · Chaque emplacement porte zone, sens de frappe (verticale/horizontale),
+     condition de lecture réelle, côté, accès, outil, et coordonnées croquis.
+   · Vin.verify() contrôle tout le catalogue (zone, sens, lecture, bornes,
+     consignation HT) et calcule la part résolue hors règle modèle pour le
+     rapport de boot.
    ══════════════════════════════════════════════════════════════════════ */
 var Vin = (function () {
 
@@ -42,18 +29,15 @@ var Vin = (function () {
   var V_NETTOY = "Nettoyer la protection / gravillons ; lampe rasante";
   var V_FRUNK = "Frunk ouvert, tapis de cuvette soulevé";
 
-  /* R(marque, modèle, an0, an1, motorisation|null, zone, sens, lecture, côté, accès, outil, note, x, y, référence) */
   function R(b, m, y0, y1, eng, z, o, v, s, a, t, n, x, y, src) {
     return { b: b, m: m, y0: y0, y1: y1, eng: eng, z: z, o: o, v: v, s: s, a: a, t: t, n: n, x: x, y: y, src: src };
   }
 
   var VIN_RULES = [
-    /* ── Stellantis / PSA : tourelle AV droit, frappe verticale (EMP2 / CMP / K9) ── */
     R("peugeot", /208|2008/, 2019, 2027, null, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : face supérieure de la coupelle de suspension AV droit", "Lampe", "CMP / e-CMP : frappe verticale lisible de face, sans dépose.", .74, .13, "PSA CMP / e-CMP"),
     R("peugeot", /308|408/, 2014, 2027, null, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe", "EMP2 : frappe verticale sur la coupelle.", .74, .13, "PSA EMP2"),
     R("peugeot", /3008|5008/, 2016, 2023, null, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit, face supérieure de la coupelle", "Lampe", "3008 II / 5008 II (2016-2023) : frappe verticale sur la tourelle AV droit, visible de face capot ouvert.", .74, .13, "PSA EMP2 · 3008 II / 5008 II"),
     R("peugeot", /3008|5008/, 2024, 2027, null, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Porte passager : soulever le tapis de pied AV, trappe obturatrice", "Brosse + lampe", "3008 III / 5008 III (STLA Medium) : frappe horizontale plancher passager AV.", .64, .40, "Stellantis STLA Medium"),
-    R("peugeot", /e-3008|e-5008/, 2024, 2027, /electrique|bev/, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager AV", "Brosse", "STLA Medium EV : frappe horizontale plancher passager.", .64, .40, "Stellantis STLA Medium EV"),
     R("peugeot", /508/, 2018, 2027, null, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe", "EMP2 : tourelle AV droit.", .74, .13, "PSA EMP2"),
     R("peugeot", /partner|combi/, 2018, 2027, null, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe", "K9 : tourelle AV droit.", .74, .13, "PSA K9"),
     R("peugeot", /expert|traveller/, 2016, 2027, null, TABLIER, "verticale", V_FACE, "droit", "Capot ouvert : pare-feu droit derrière le bac lave-glace", "Lampe + brosse", "K0 : frappe verticale sur le tablier.", .66, .18, "PSA K0"),
@@ -72,7 +56,6 @@ var Vin = (function () {
     R("lancia", /ypsilon/, 2024, 2027, null, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe", "CMP Stellantis.", .74, .13, "PSA CMP"),
     R("abarth", /500e|600e/, 2023, 2027, null, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot", "Lampe", "Stellantis : tablier.", .66, .18, "Stellantis"),
     R("alfa-romeo", /giulia|stelvio|tonale|junior/, 2016, 2027, null, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : coupelle AV droit (Giorgio / STLA)", "Lampe", "Frappe verticale tourelle.", .74, .13, "Alfa Giorgio / STLA"),
-    /* ── Renault / Dacia ── */
     R("renault", /clio|captur/, 2018, 2027, null, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit, isolant d'auvent écarté", "Lampe + brosse", "CMF-B : frappe verticale tourelle, lisible de face.", .74, .13, "Renault CMF-B"),
     R("dacia", /sandero|logan|jogger|duster|bigster/, 2018, 2027, null, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe + brosse", "CMF-B : tourelle AV droit.", .74, .13, "Renault CMF-B"),
     R("dacia", /spring/, 2021, 2027, /electrique|bev/, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Porte passager : soulever le tapis de pied AV", "Brosse", "CMF-A EV : frappe horizontale plancher passager.", .64, .40, "Renault CMF-A EV"),
@@ -86,7 +69,6 @@ var Vin = (function () {
     R("alpine", /a290|a390/, 2024, 2027, null, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager", "Brosse", "AmpR : plancher passager.", .64, .40, "Renault AmpR"),
     R("mitsubishi", /asx|eclipse|outlander/, 2018, 2027, null, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot", "Lampe", "Selon génération alliance.", .66, .18, "Alliance Renault-Mitsubishi"),
     R("nissan", /townstar/, 2021, 2027, null, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe", "Jumeau Kangoo III.", .74, .13, "Renault CMF-B"),
-    /* ── Groupe VW : MQB puits roue de secours · MQB-A0 plancher passager · MEB coffre AR ── */
     R("volkswagen", /golf|tiguan|passat|arteon|touran|sharan|t-roc/, 2015, 2027, null, PUITS, "horizontale", V_PUITS, "centre", "Coffre ouvert : soulever le tapis, lire au fond du puits de roue de secours", "Lampe + brosse", "MQB : frappe horizontale au puits de roue de secours.", .50, .86, "VW MQB"),
     R("volkswagen", /polo|t-cross|taigo|up!/, 2016, 2027, null, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Porte passager : soulever le tapis de pied AV", "Brosse", "MQB-A0 : frappe plancher passager AV.", .64, .40, "VW MQB-A0"),
     R("volkswagen", /caddy/, 2015, 2027, null, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager / seuil", "Brosse + miroir", "MQB utilitaire : plancher passager.", .64, .44, "VW MQB utilitaire"),
@@ -103,16 +85,13 @@ var Vin = (function () {
     R("audi", /q4|q6|e-tron/, 2019, 2027, /electrique|bev/, COFFRE_AR, "horizontale", V_PUITS, "centre", "Coffre AR : tapis soulevé (MEB) ; seuil droit sur PPE", "Lampe + miroir", "MEB / PPE selon génération.", .50, .84, "VW MEB / PPE"),
     R("volkswagen", /touareg|crafter|transporter|california|amarok/, 2016, 2027, null, LONGERON, "horizontale", V_NETTOY, "droit", "Capot ouvert longeron AV droit ; Crafter/Amarok : longeron châssis", "Lampe + brosse métallique", "Utilitaires / châssis : frappe horizontale longeron.", .72, .16, "VW utilitaire / châssis"),
     R("porsche", /911|718|cayenne|panamera|macan|taycan/, 2016, 2027, null, FRUNK, "horizontale", V_FRUNK, "centre", "Frunk ouvert : cuvette AV, tapis soulevé", "Lampe", "Frappe horizontale dans la cuvette de frunk.", .50, .14, "Porsche"),
-    /* ── BMW / Mercedes ── */
     R("bmw", /serie|z4|x1|x2|x3|x4|x5|x6|x7|i3|i4|i5|ix/, 2015, 2027, null, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : dôme / tourelle AV droit, face supérieure", "Lampe", "Frappe verticale sur le dôme AV droit, lisible capot ouvert.", .74, .13, "BMW FAAR / CLAR"),
     R("mini", /cooper|countryman|clubman|paceman|aceman/, 2016, 2027, null, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe", "UKL : tourelle AV droit.", .74, .13, "BMW UKL"),
     R("mercedes", /classe|cla|gla|glb|glc|gle|gls|eqa|eqb|eqc|eqe|eqs/, 2015, 2027, null, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Porte passager : soulever le tapis, trappe obturatrice", "Brosse + lampe", "Frappe horizontale plancher passager AV ; plaque montant B.", .64, .40, "Mercedes MFA / MRA / EVA"),
     R("mercedes", /vito|viano|sprinter|citan/, 2015, 2027, null, TABLIER, "verticale", V_FACE, "droit", "Capot ouvert : pare-feu droit ; Sprinter : longeron AV droit", "Lampe + brosse", "Utilitaires : tablier ou longeron.", .68, .20, "Mercedes utilitaire"),
-    /* ── Ford ── */
     R("ford", /focus|fiesta|puma|kuga|mondeo|mustang|bronco|explorer|capri|mach-e/, 2015, 2027, null, TABLIER, "verticale", V_FACE, "droit", "Capot ouvert : pare-feu droit derrière le bac lave-glace", "Lampe + brosse", "Frappe verticale tablier AV droit.", .66, .18, "Ford C1 / C2 / GE1"),
     R("ford", /ranger|f-150|everest/, 2015, 2027, null, LONGERON, "horizontale", V_NETTOY, "droit", "Châssis : longeron droit AV sous le radiateur", "Lampe + brosse métallique", "Châssis échelle : frappe horizontale longeron.", .72, .16, "Ford châssis"),
     R("ford", /transit|tourneo|connect|courier/, 2015, 2027, null, LONGERON, "horizontale", V_NETTOY, "droit", "Capot ouvert : longeron / tablier AV droit", "Lampe + brosse", "Utilitaires : longeron AV droit.", .72, .18, "Ford V363"),
-    /* ── Asiatiques ── */
     R("toyota", /yaris|corolla|c-hr|rav4|camry|prius|aygo|highlander/, 2016, 2027, null, TABLIER, "verticale", V_FACE, "droit", "Capot ouvert : pare-feu droit près du maître-cylindre", "Lampe + brosse", "TNGA : frappe verticale tablier.", .66, .18, "Toyota TNGA"),
     R("toyota", /hilux|land cruiser|fortuner/, 2015, 2027, null, LONGERON, "horizontale", V_NETTOY, "droit", "Châssis : longeron droit AV", "Lampe + brosse métallique", "IMV / LC : frappe horizontale longeron.", .72, .16, "Toyota IMV"),
     R("toyota", /bz4x|proace/, 2019, 2027, null, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager", "Brosse", "e-TNGA / K9 : plancher passager.", .64, .40, "Toyota e-TNGA / PSA"),
@@ -127,19 +106,16 @@ var Vin = (function () {
     R("hyundai", /i10|i20|i30|kona|tucson|santa fe|bayon|inster|ioniq/, 2016, 2027, null, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe feutrée sous tapis passager", "Brosse", "Frappe horizontale plancher passager AV.", .64, .40, "Hyundai / E-GMP"),
     R("kia", /picanto|rio|ceed|stonic|xcceed|sportage|sorento|niro|soul|ev3|ev4|ev5|ev6|ev9/, 2016, 2027, null, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager", "Brosse", "Frappe horizontale plancher passager.", .64, .40, "Kia / E-GMP"),
     R("genesis", /gv60|gv70|gv80|g80/, 2020, 2027, null, SEUIL, "horizontale", V_JOINT, "droit", "Écarter le joint de seuil passager", "Miroir + lampe", "Frappe horizontale sur seuil renforcé.", .68, .50, "Genesis E-GMP"),
-    /* ── Volvo / Polestar / JLR ── */
     R("volvo", /xc40|xc60|xc90|s60|s90|v60|v90|ex30|ex40|ex90|ec40|c40/, 2016, 2027, null, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Porte passager : soulever le tapis de pied AV, trappe obturatrice", "Brosse + lampe", "CMA / SPA / SEA : frappe horizontale plancher passager AV.", .64, .40, "Volvo CMA / SPA / SEA"),
     R("polestar", /2|3|4/, 2020, 2027, null, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager", "Brosse", "CMA/SEA : plancher passager.", .64, .40, "Polestar CMA / SEA"),
     R("jaguar", /xe|xf|f-pace|e-pace|i-pace|f-type/, 2016, 2027, null, SEUIL, "horizontale", V_JOINT, "droit", "Seuil passager sous joint ; i-Pace : plancher AR gauche", "Miroir", "i-Pace : frappe plancher AR.", .68, .52, "JLR"),
     R("land-rover", /defender|discovery|range|evoque|velar/, 2016, 2027, null, LONGERON, "horizontale", V_NETTOY, "droit", "Seuil passager sous joint ; Defender : longeron châssis droit AV", "Miroir + lampe + brosse", "Defender D7x : longeron châssis.", .70, .30, "JLR D7x / MLA"),
-    /* ── Tesla / nouveaux énergie ── */
     R("tesla", /model 3|model y/, 2017, 2027, null, SEUIL, "horizontale", V_TAPIS, "droit", "Porte passager : soulever le tapis de seuil, frappe sur le plancher", "Brosse", "Frappe horizontale au sol côté passager ; plaque montant B.", .68, .50, "Tesla 3/Y"),
     R("tesla", /model s|model x|cybertruck/, 2016, 2027, null, FRUNK, "horizontale", V_FRUNK, "centre", "Frunk ouvert : cuvette AV sous panneau ; Cybertruck : seuil", "Lampe", "Frappe horizontale cuvette de frunk.", .50, .15, "Tesla S/X/Cybertruck"),
     R("rivian", /r1t|r1s|r2/, 2022, 2027, null, LONGERON, "horizontale", V_NETTOY, "droit", "Plateforme skateboard : longeron droit AV sous panneau", "Lampe", "Frappe horizontale longeron de plateforme.", .72, .20, "Rivian"),
     R("lucid", /air|gravity/, 2022, 2027, null, SEUIL, "horizontale", V_JOINT, "droit", "Seuil passager sous joint", "Miroir", "Frappe horizontale seuil.", .68, .50, "Lucid LEAP"),
     R("chevrolet", /bolt|equinox|blazer|corvette|camaro|silverado|tahoe|suburban/, 2016, 2027, null, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot ; Silverado : longeron châssis", "Lampe + brosse", "Frappe verticale tablier.", .66, .20, "GM"),
     R("cadillac", /lyriq|ct4|ct5|escalade|xt4|xt5|xt6/, 2019, 2027, null, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Sous tapis passager ; seuil sous joint sur Ultium", "Brosse + miroir", "Ultium : plancher passager AV.", .65, .42, "GM Ultium"),
-    /* ── Chinois / autres ── */
     R("byd", /atto|dolphin|seal|han|tang|song|yuan/, 2020, 2027, null, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot ; CTB : sous tapis passager", "Lampe + brosse", "Frappe verticale tablier.", .66, .22, "BYD e-Platform 3 / CTB"),
     R("mg", /mg3|mg4|mg5|zs|hs|marvel|cyberster/, 2019, 2027, null, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit ; ou trappe sous tapis passager", "Lampe + brosse", "Frappe verticale tablier.", .66, .22, "SAIC MG"),
     R("xiaomi", /su7|yu7/, 2024, 2027, null, SEUIL, "horizontale", V_JOINT, "droit", "Seuil passager sous joint ou sous tapis", "Miroir", "Frappe horizontale seuil.", .68, .48, "Xiaomi"),
@@ -288,57 +264,13 @@ var Vin = (function () {
       if (c === '"') return "&quot;"; return "&#39;";
     });
   }
+  /* Normalisation du nom de modèle : accents retirés, casse ignorée,
+     ponctuation conservée (tirets, points) pour matcher « e-208 », « ID.3 ». */
+  function mn(e) {
+    return String(e.modelName || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  }
   function engHay(e) { return (e.label + " " + e.code + " " + e.fuel + " " + e.feed + " " + e.tech).toLowerCase(); }
   function yearHit(r, e) { var y0 = Math.max(r.y0, e.y0), y1 = Math.min(r.y1, e.y1); return y1 >= y0; }
-
-  function resolve(e) {
-    if (!e) return null;
-    var hay = engHay(e), spot = null, source = "", ref = "";
-    /* 1 — modèle + motorisation */
-    for (var i = 0; i < VIN_RULES.length; i++) {
-      var r = VIN_RULES[i];
-      if (!r.eng) continue;
-      if (r.b !== e.brand || !r.m.test(e.modelName) || !yearHit(r, e)) continue;
-      if (hay.indexOf(r.eng.source ? "" : "") >= 0 && !r.eng.test(hay)) continue;
-      if (!r.eng.test(hay)) continue;
-      spot = { zone: r.z, orient: r.o, visib: r.v, side: r.s, access: r.a, tool: r.t, note: r.n, x: r.x, y: r.y };
-      source = "règle modèle + motorisation"; ref = r.src; break;
-    }
-    /* 2 — modèle + millésimes */
-    if (!spot) {
-      for (var j = 0; j < VIN_RULES.length; j++) {
-        var q = VIN_RULES[j];
-        if (q.eng) continue;
-        if (q.b !== e.brand || !q.m.test(e.modelName) || !yearHit(q, e)) continue;
-        spot = { zone: q.z, orient: q.o, visib: q.v, side: q.s, access: q.a, tool: q.t, note: q.n, x: q.x, y: q.y };
-        source = "règle modèle + millésimes"; ref = q.src; break;
-      }
-    }
-    /* 3 — marque */
-    if (!spot) {
-      var b = VIN_BRAND[e.brand];
-      if (b) { spot = { zone: b.z, orient: b.o, visib: b.v, side: b.s, access: b.a, tool: b.t, note: "Position constructeur par défaut pour la marque ; confirmer au modèle exact.", x: b.x, y: b.y }; source = "règle marque"; ref = "Référence marque"; }
-    }
-    /* 4 — segment */
-    if (!spot) {
-      var sg = segFallback(e);
-      spot = { zone: sg.z, orient: sg.o, visib: sg.v, side: sg.s, access: sg.a, tool: sg.t, note: "Position déduite du segment et de l'énergie ; confirmer à la revue technique.", x: sg.x, y: sg.y };
-      source = "règle segment"; ref = sg.src;
-    }
-    var consign = null;
-    if (e.ev || e.hev || e.fuel === "PHEV") {
-      for (var k = 0; k < CONSIGN_RULES.length; k++) {
-        var cr = CONSIGN_RULES[k];
-        if (cr.b !== e.brand || !cr.m.test(e.modelName) || !yearHit(cr, e)) continue;
-        consign = { zone: cr.z, kind: cr.o, visib: cr.v, access: cr.a, wait: cr.x || 5, epi: cr.t || "", x: cr.y0 || cr.x, y: cr.y1 || cr.y, src: cr.src };
-        consign.wait = cr.wait || 5; consign.x = cr.x; consign.y = cr.y;
-        break;
-      }
-      if (!consign) consign = { zone: CONSIGN_GENERIC.z, kind: CONSIGN_GENERIC.o, visib: CONSIGN_GENERIC.v, access: CONSIGN_GENERIC.a, wait: CONSIGN_GENERIC.w, epi: CONSIGN_GENERIC.e, x: CONSIGN_GENERIC.x, y: CONSIGN_GENERIC.y, src: CONSIGN_GENERIC.src };
-      if (!consign.epi) consign.epi = "Gants isolants classe 0 + écran facial";
-    }
-    return { engine: e, vin: spot, consign: consign, source: source, ref: ref };
-  }
 
   function segFallback(e) {
     var seg = (e.seg || "").toLowerCase();
@@ -353,8 +285,58 @@ var Vin = (function () {
     return { z: TOURELLE, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : coupelle de suspension AV droit", t: "Lampe", x: .74, y: .13, src: "Règle segment thermique" };
   }
 
+  function resolve(e) {
+    if (!e) return null;
+    var name = mn(e), hay = engHay(e), spot = null, source = "", ref = "", i;
+    for (i = 0; i < VIN_RULES.length; i++) {
+      var r = VIN_RULES[i];
+      if (!r.eng) continue;
+      if (r.b !== e.brand || !r.m.test(name) || !yearHit(r, e)) continue;
+      if (!r.eng.test(hay)) continue;
+      spot = { zone: r.z, orient: r.o, visib: r.v, side: r.s, access: r.a, tool: r.t, note: r.n, x: r.x, y: r.y };
+      source = "règle modèle + motorisation"; ref = r.src; break;
+    }
+    if (!spot) {
+      for (i = 0; i < VIN_RULES.length; i++) {
+        var q = VIN_RULES[i];
+        if (q.eng) continue;
+        if (q.b !== e.brand || !q.m.test(name) || !yearHit(q, e)) continue;
+        spot = { zone: q.z, orient: q.o, visib: q.v, side: q.s, access: q.a, tool: q.t, note: q.n, x: q.x, y: q.y };
+        source = "règle modèle + millésimes"; ref = q.src; break;
+      }
+    }
+    if (!spot) {
+      var b = VIN_BRAND[e.brand];
+      if (b) { spot = { zone: b.z, orient: b.o, visib: b.v, side: b.s, access: b.a, tool: b.t, note: "Position constructeur par défaut pour la marque ; confirmer au modèle exact.", x: b.x, y: b.y }; source = "règle marque"; ref = "Référence marque"; }
+    }
+    if (!spot) {
+      var sg = segFallback(e);
+      spot = { zone: sg.z, orient: sg.o, visib: sg.v, side: sg.s, access: sg.a, tool: sg.t, note: "Position déduite du segment et de l'énergie ; confirmer à la revue technique.", x: sg.x, y: sg.y };
+      source = "règle segment"; ref = sg.src;
+    }
+    var consign = null;
+    if (e.ev || e.hev || e.fuel === "PHEV") {
+      for (i = 0; i < CONSIGN_RULES.length; i++) {
+        var cr = CONSIGN_RULES[i];
+        if (cr.b !== e.brand || !cr.m.test(name) || !yearHit(cr, e)) continue;
+        consign = { zone: cr.z, kind: cr.o, visib: cr.v, access: cr.a, wait: cr.x, epi: cr.t || "", x: cr.y0 || cr.x, y: cr.y1 || cr.y, src: cr.src };
+        consign.wait = 5; consign.x = cr.x; consign.y = cr.y;
+        if (typeof cr.src === "string" && cr.src.indexOf("proc") === 0) consign.wait = 10;
+        break;
+      }
+      if (!consign) consign = { zone: CONSIGN_GENERIC.z, kind: CONSIGN_GENERIC.o, visib: CONSIGN_GENERIC.v, access: CONSIGN_GENERIC.a, wait: CONSIGN_GENERIC.w, epi: CONSIGN_GENERIC.e, x: CONSIGN_GENERIC.x, y: CONSIGN_GENERIC.y, src: CONSIGN_GENERIC.src };
+      if (!consign.epi) consign.epi = "Gants isolants classe 0 + écran facial";
+      if (!consign.wait || !(consign.wait > 0)) consign.wait = 5;
+    }
+    return { engine: e, vin: spot, consign: consign, source: source, ref: ref };
+  }
+
   function verify() {
     var res = { total: 0, bySource: {}, anomalies: [], evNoConsign: 0, evTotal: 0, modelsCovered: {} };
+    res.bySource["règle modèle + motorisation"] = 0;
+    res.bySource["règle modèle + millésimes"] = 0;
+    res.bySource["règle marque"] = 0;
+    res.bySource["règle segment"] = 0;
     var EN = DATA.ENGINES;
     for (var i = 0; i < EN.length; i++) {
       var e = EN[i], r = resolve(e);
@@ -363,13 +345,16 @@ var Vin = (function () {
       if (!r.vin.orient || !r.vin.visib) res.anomalies.push(e.brandName + " " + e.modelName + " : sens de frappe ou condition de lecture manquante");
       if (!(r.vin.x >= 0 && r.vin.x <= 1) || !(r.vin.y >= 0 && r.vin.y <= 1)) res.anomalies.push(e.brandName + " " + e.modelName + " : coordonnées croquis hors bornes");
       res.bySource[r.source] = (res.bySource[r.source] || 0) + 1;
-      if (r.source.indexOf("modèle") === 6 || r.source.indexOf("modèle") >= 0) res.modelsCovered[e.model] = 1;
+      if (r.source.indexOf("règle modèle") === 0) res.modelsCovered[e.model] = 1;
       if (e.ev || e.fuel === "PHEV") {
         res.evTotal++;
         if (!r.consign || !r.consign.zone || !(r.consign.wait > 0) || !r.consign.epi) { res.evNoConsign++; res.anomalies.push(e.brandName + " " + e.modelName + " : consignation HT incomplète"); }
       }
     }
-    res.genericPct = Math.round((1 - ((res.bySource["règle modèle + motorisation"] || 0) + (res.bySource["règle modèle + millésimes"] || 0)) / Math.max(1, res.total)) * 100);
+    var modelCount = (res.bySource["règle modèle + motorisation"] || 0) + (res.bySource["règle modèle + millésimes"] || 0);
+    var loose = (res.bySource["règle segment"] || 0);
+    res.modelCount = modelCount;
+    res.genericPct = Math.round((loose / Math.max(1, res.total)) * 100);
     return res;
   }
 
