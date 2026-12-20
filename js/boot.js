@@ -4,7 +4,6 @@ var REPORT=[],FAULTS=[],WARNINGS=[],STARTED=false,DEGRADED=false;
 var LOCK_BUILD="5.9.0";
 var SUSPEND_MS=8000;
 
-/* ───────────── VERROU : mot de passe à chaque ouverture ───────────── */
 var lastTick=Date.now();
 function tkLock(reason){
   try{ if(window.Session&&Session.clear)Session.clear(); }catch(e){}
@@ -53,7 +52,7 @@ var MODULES=[
   {file:"js/specs.js",global:"Specs",kind:"object",label:"Spécifications compression & pression d'huile",
    keys:["SPECS"],fns:["resolve","attach","mount","block","text","stats"]},
   {file:"js/vin.js",global:"Vin",kind:"object",label:"VIN & consignation HT",
-   keys:["VIN_SPOTS","CONSIGN","PROC"],fns:["resolve","sketch","block","text","attach","mount","stats"]},
+   keys:["VIN_RULES","VIN_SPOTS","CONSIGN","PROC"],fns:["resolve","verify","sketch","block","text","attach","mount","stats"]},
   {file:"js/quick.js",global:"Quick",kind:"object",label:"Diagnostic rapide de confirmation",
    keys:["QUICK","CASES"],fns:["resolve","has","cases","verdict","block","text","attach","stats","specLine"]},
   {file:"js/auth.js",global:"Auth",kind:"object",label:"Authentification",
@@ -156,22 +155,25 @@ function correlate(){
 
   if(VN){
     var st=VN.stats();
-    rec("ok","corrélation",st.vin+" emplacements de frappe VIN · "+st.consign+" points de consignation HT référencés","vin.VIN_SPOTS ↔ vin.CONSIGN");
-    var noVin=D.BRANDS.filter(function(b){
-      var e=D.ENGINES.find(function(x){return x.brand===b.id;});
-      if(!e)return true;
-      var r=VN.resolve(e);
-      return !r||!r.vin||!(r.vin.x>=0&&r.vin.x<=1&&r.vin.y>=0&&r.vin.y<=1)||!r.vin.zone;
-    });
-    if(noVin.length)rec("fail","vin",noVin.length+" marque(s) sans emplacement VIN résolu : "+noVin.slice(0,4).map(function(b){return b.name;}).join(", "),"vin.resolve ↔ data.BRANDS");
-    else rec("ok","corrélation","Chaque marque résout un emplacement de frappe à froid VIN avec croquis","vin.resolve ↔ data.BRANDS");
-    var evs=D.ENGINES.filter(function(e){return e.ev||e.fuel==="PHEV";});
-    var noCons=evs.filter(function(e){var r=VN.resolve(e);return !r.consign||!r.consign.zone||!(r.consign.wait>0);});
-    if(noCons.length)rec("fail","vin",noCons.length+" véhicule(s) électrifié(s) sans point de consignation : "+noCons.slice(0,3).map(function(e){return e.brandName+" "+e.modelName;}).join(", "),"vin.resolve ↔ motorisations EV/PHEV");
-    else rec("ok","corrélation",evs.length+" véhicules électrifiés avec point de consignation HT, procédure et temps d'attente","vin.CONSIGN ↔ data.ENGINES");
+    rec("ok","corrélation",st.rules+" règles modèle de frappe VIN · "+st.brands+" positions marque · "+st.consign+" points de consignation HT","vin.VIN_RULES ↔ vin.CONSIGN");
+    try{
+      var v=VN.verify();
+      if(v.anomalies.length)rec("fail","vin",v.anomalies.length+" anomalie(s) de localisation : "+v.anomalies.slice(0,3).join(" | "),"vin.verify ↔ data.ENGINES");
+      else rec("ok","corrélation","Vérification robuste VIN : "+v.total+" motorisations résolues, 0 anomalie (bornes croquis, zone, côté, accès)","vin.verify");
+      rec("ok","corrélation","Couverture par règle modèle : "+v.bySource["règle modèle"]+" motorisations ("+Object.keys(v.modelsCovered).length+" modèles distincts) · marque "+v.bySource["règle marque"]+" · segment "+v.bySource["règle segment"],"vin.verify");
+      if(v.genericPct>40)rec("warn","vin",v.genericPct+" % des motorisations résolues hors règle modèle précise","vin.verify");
+      if(v.evTotal&&!v.evNoConsign)rec("ok","corrélation",v.evTotal+" véhicules électrifiés avec point de consignation HT, attente et EPI complets","vin.CONSIGN ↔ data.ENGINES");
+      else if(v.evNoConsign)rec("fail","vin",v.evNoConsign+" véhicule(s) électrifié(s) sans consignation complète","vin.resolve ↔ motorisations EV/PHEV");
+      var p208=VN.resolve(D.ENGINES.find(function(e){return e.brand==="peugeot"&&/208/.test(e.modelName);})||D.ENGINES[0]);
+      var pTesla=VN.resolve(D.ENGINES.find(function(e){return e.brand==="tesla"&&/model 3|model y/.test(e.modelName);})||D.ENGINES[0]);
+      if(p208.source!=="règle modèle")rec("warn","vin","Peugeot 208 non résolu par règle modèle ("+p208.source+")","vin.VIN_RULES");
+      else rec("ok","corrélation","Peugeot 208 → "+p208.vin.zone+" ("+p208.ref+")","vin.resolve");
+      if(pTesla.source!=="règle modèle")rec("warn","vin","Tesla Model 3/Y non résolu par règle modèle ("+pTesla.source+")","vin.VIN_RULES");
+      else rec("ok","corrélation","Tesla Model 3/Y → "+pTesla.vin.zone+" ("+pTesla.ref+")","vin.resolve");
+    }catch(e){rec("fail","vin","vin.verify a levé : "+e.message,"js/vin.js");}
     try{
       var probe=D.ENGINES.find(function(e){return e.ev;});
-      var svg=VN.sketch(VN.resolve(probe).consign,"#ff4d5e","test");
+      var svg=VN.sketch(VN.resolve(probe).vin,"#31d0ff","test");
       if(svg.indexOf("<svg")<0||svg.indexOf("circle")<0)rec("fail","vin","Croquis SVG invalide","vin.sketch");
       else rec("ok","corrélation","Génération de croquis SVG opérationnelle (vue de dessus + zoom)","vin.sketch");
     }catch(e){rec("fail","vin","vin.sketch a levé : "+e.message,"js/vin.js");}
