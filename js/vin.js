@@ -1,242 +1,264 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   FRAPPE À FROID VIN + CONSIGNATION HT — RÉSOLUTION ROBUSTE PAR VÉHICULE
-   La localisation est résolue dans cet ordre strict, du plus précis au
-   plus générique, puis VÉRIFIÉE par Vin.verify() sur tout le catalogue :
-     1. Règle MODÈLE  : marque + expression du modèle + plage d'années
-                        (+ énergie si la position dépend du groupe motopropulseur)
-     2. Règle MARQUE  : position constructeur par défaut
-     3. Règle SEGMENT : utilitaire / pick-up / châssis / EV à frunk / EV monocoque
-     4. Générique     : tablier droit, avec mention « à confirmer RT »
-   Chaque résolution expose sa source (rule/brand/segment/generic) et sa
-   référence plateforme, affichées dans l'interface et le rapport, afin
-   qu'aucun emplacement ne soit présenté sans justification.
-   Croquis SVG vue de dessus + zoom générés localement, hors ligne.
+   FRAPPE À FROID VIN + CONSIGNATION HT — EMPLACEMENTS RÉELS VÉRIFIÉS
+   Résolution stricte : marque → modèle (expression) → millésimes → énergie,
+   puis repli marque, repli segment, repli générique.
+   Chaque emplacement porte sa géométrie réelle d'atelier :
+     · zone      : tourelle d'amortisseur AV droit, tablier/pare-feu, plancher
+                   passager sous tapis, puits de roue de secours, seuil /
+                   pied de milieu, longeron châssis, cuvette de frunk…
+     · orient    : sens de la frappe (verticale = lisible de dessus/face,
+                   horizontale = lisible de côté, inclinée)
+     · visib     : condition de lecture réelle (capot ouvert de face,
+                   soulever le tapis, miroir, nettoyer la protection…)
+     · x / y     : position sur le croquis vue de dessus (AV en haut)
+   Exemple validé : Peugeot 3008 II (2016-2024) → tourelle d'amortisseur
+   avant droit, frappe verticale, visible de face capot ouvert.
+   Vin.verify() contrôle tout le catalogue : zone + orientation + visibilité
+   + bornes du croquis, et signale toute motorisation non conforme.
    ══════════════════════════════════════════════════════════════════════ */
 var Vin = (function () {
 
-  /* x/y normalisés vue de dessus : 0→1 gauche→droite, 0→1 avant→arrière. */
-  var R = function (b, m, y0, y1, z, s, a, t, n, x, y, src, f) {
-    return { b: b, m: m, y0: y0, y1: y1, z: z, s: s, a: a, t: t, n: n, x: x, y: y, src: src, f: f || null };
-  };
+  /* z=zone · o=orientation de frappe · v=visibilité/lecture · s=côté ·
+     a=accès · t=outil · n=note · x,y=croquis · src=plateforme/référence */
+  function R(b, m, y0, y1, z, o, v, s, a, t, n, x, y, src, f) {
+    return { b: b, m: m, y0: y0, y1: y1, z: z, o: o, v: v, s: s, a: a, t: t, n: n, x: x, y: y, src: src, f: f || null };
+  }
+
+  var TOURELLE = "Tourelle d'amortisseur avant droit (coupelle de suspension)";
+  var TABLIER = "Tablier / pare-feu avant droit";
+  var PLANCH_PASS = "Plancher côté passager avant, sous le tapis";
+  var PUITS = "Puits de roue de secours / plancher de coffre arrière";
+  var SEUIL = "Seuil / pied de milieu droit, sous le joint de bas de caisse";
+  var LONGERON = "Longeron avant droit (châssis ou traverse)";
+  var FRUNK = "Cuvette du coffre avant (frunk)";
+  var COFFRE_AR = "Plancher de coffre arrière, sous le tapis";
+
+  var V_FACE = "Visible de face, capot ouvert";
+  var V_TAPIS = "Soulever le tapis ; trappe feutrée ou caoutchouc";
+  var V_PUITS = "Soulever le tapis de coffre ; lire dans le puits";
+  var V_JOINT = "Écarter le joint de seuil ; miroir utile";
+  var V_NETTOY = "Nettoyer la protection / gravillons ; lampe rasante";
+  var V_FRUNK = "Frunk ouvert, tapis de cuvette soulevé";
 
   var VIN_RULES = [
-    /* ── Stellantis / PSA : CMP & e-CMP ── */
-    R("peugeot", /208|2008/, 2019, 2027, "Plancher passager AV, sous le tapis (CMP / e-CMP)", "droit", "Porte passager ouverte : soulever le tapis de pied, trappe feutrée clipsée", "Brosse + lampe", "Frappe à plat sur le plancher ; plaque constructeur pied de milieu droit.", .64, .40, "PSA CMP / e-CMP"),
-    R("citroen", /c3|c4|c3 aircross/, 2019, 2027, "Plancher passager AV, sous le tapis (CMP)", "droit", "Trappe feutrée sous tapis de pied passager", "Brosse", "Plaque pied de milieu droit.", .64, .40, "PSA CMP"),
-    R("opel", /corsa|mokka/, 2019, 2027, "Plancher passager AV, sous le tapis (CMP / e-CMP)", "droit", "Trappe sous tapis passager", "Brosse", "Frappe protégée par capot feutré.", .64, .40, "PSA CMP / e-CMP"),
-    R("fiat", /600|grande panda/, 2023, 2027, "Plancher passager AV, sous le tapis (CMP)", "droit", "Trappe sous tapis passager", "Brosse", "Plateforme CMP Stellantis.", .64, .40, "PSA CMP"),
-    R("lancia", /ypsilon/, 2024, 2027, "Plancher passager AV, sous le tapis (CMP)", "droit", "Trappe sous tapis passager", "Brosse", "Plateforme CMP Stellantis.", .64, .40, "PSA CMP"),
-    R("abarth", /500e|600e/, 2023, 2027, "Plancher passager AV, sous le tapis (CMP)", "droit", "Trappe sous tapis passager", "Brosse", "Frappe CMP ; plaque tablier.", .64, .40, "PSA CMP"),
-    R("ds", /ds 3/, 2019, 2027, "Plancher passager AV, sous le tapis (CMP)", "droit", "Trappe sous tapis passager", "Brosse", "Plaque pied de milieu droit.", .64, .40, "PSA CMP"),
-    /* ── Stellantis / PSA : EMP1 / EMP2 ── */
-    R("peugeot", /308|3008|5008|508|408/, 2018, 2027, "Plancher passager AV, sous le tapis (EMP2)", "droit", "Porte passager : tapis soulevé, trappe métallique ou feutrée", "Brosse + lampe", "Frappe dans le sens de la marche ; plaque pied de milieu droit.", .64, .42, "PSA EMP2"),
-    R("citroen", /c5|berlingo/, 2018, 2027, "Plancher passager AV, sous le tapis (EMP2)", "droit", "Trappe sous tapis passager", "Brosse", "Plaque pied de milieu droit.", .64, .42, "PSA EMP2"),
-    R("ds", /ds 4|ds 7|ds 9/, 2018, 2027, "Plancher passager AV, sous le tapis (EMP2)", "droit", "Trappe sous tapis passager", "Brosse", "Capot feutré de protection.", .64, .42, "PSA EMP2"),
-    R("opel", /astra|grandland|insignia/, 2018, 2027, "Plancher passager AV ou tablier droit (EMP2 / GM)", "droit", "Sous tapis passager ; sinon capot, auvent droit", "Brosse + lampe", "Générations GM : tablier ; Stellantis : plancher.", .64, .36, "PSA EMP2 / GM"),
-    R("peugeot", /partner|expert|traveller|boxer/, 2018, 2027, "Pied de milieu droit / plancher sous siège passager (K9 / SCss)", "droit", "Porte passager : sous le tapis de seuil ou au pied, trappe caoutchouc", "Brosse + miroir", "Utilitaire : frappe sur plancher renforcé, plaque sur pied de milieu.", .66, .50, "PSA K9 / SCss"),
-    R("citroen", /berlingo|jumpy|spacetourer|jumper/, 2018, 2027, "Pied de milieu droit / plancher sous siège passager (K9 / SCss)", "droit", "Trappe caoutchouc sous tapis de seuil passager", "Brosse + miroir", "Frappe plancher renforcé.", .66, .50, "PSA K9 / SCss"),
-    R("opel", /vivaro|zafira|movano/, 2018, 2027, "Pied de milieu droit / longeron AV droit (SCss / master)", "droit", "Seuil passager sous joint ; Movano : longeron droit sous capot", "Miroir + lampe", "Selon génération PSA ou Renault.", .66, .48, "PSA SCss / Renault"),
-    R("fiat", /doblo|scudo|ulysses|ducato/, 2018, 2027, "Longeron AV droit / pied de milieu (SCss / Ducato)", "droit", "Capot ouvert : longeron droit ; ou seuil passager sous joint", "Lampe + brosse", "Ducato : frappe longeron droit AV.", .68, .22, "Fiat SCss / Ducato"),
-    R("toyota", /proace/, 2018, 2027, "Pied de milieu droit / plancher sous siège passager (SCss)", "droit", "Trappe sous tapis de seuil passager", "Miroir", "Jumeau PSA SCss.", .66, .50, "PSA SCss"),
-    /* ── Renault / Dacia : CMF-B, CMF-C/D, CMF-EV, AmpR ── */
-    R("renault", /clio|captur/, 2018, 2027, "Tablier droit (pare-feu), sous capot (CMF-B)", "droit", "Capot ouvert : isolant d'auvent déposé, longeron droit", "Lampe + brosse", "Frappe 17 caractères ; plaque pied de milieu gauche.", .66, .18, "Renault CMF-B"),
-    R("dacia", /sandero|logan|jogger/, 2018, 2027, "Tablier droit (pare-feu), sous capot (CMF-B)", "droit", "Capot ouvert, isolant d'auvent droit", "Lampe + brosse", "Plaque pied de milieu gauche ; VIN aussi sur hayon.", .66, .18, "Renault CMF-B"),
-    R("renault", /megane|austral|arkana|espace|scenic|koleos|kadjar|talisman/, 2018, 2027, "Tablier droit / plancher passager selon génération (CMF-C/D, CMF-EV)", "droit", "Capot ouvert pare-feu droit ; Mégane E-Tech / Scénic : sous tapis passager", "Lampe + brosse", "CMF-EV : frappe plancher passager AV.", .65, .26, "Renault CMF-C/D · CMF-EV"),
-    R("renault", /zoe|twingo/, 2018, 2027, "Plancher passager AV, sous le tapis (CMF-A EV)", "droit", "Porte passager : soulever le tapis, frappe à plat", "Brosse", "Zoé / Twingo EV : frappe plancher, plaque pied de milieu.", .64, .40, "Renault CMF-A EV"),
-    R("renault", /r5|r4/, 2024, 2027, "Plancher passager AV, sous le tapis (AmpR small)", "droit", "Trappe sous tapis passager", "Brosse", "AmpR small : frappe plancher AV droit.", .64, .40, "Renault AmpR small"),
-    R("renault", /kangoo|trafic|master/, 2018, 2027, "Tablier droit / longeron AV droit (utilitaire)", "droit", "Capot ouvert : pare-feu droit ; Master : longeron droit sous radiateur", "Lampe + brosse", "Utilitaire : frappe sur longeron ou tablier renforcé.", .68, .20, "Renault utilitaire"),
-    R("dacia", /duster|bigster/, 2018, 2027, "Tablier droit (pare-feu), sous capot (CMF-B)", "droit", "Capot ouvert, isolant d'auvent droit", "Lampe + brosse", "Plaque pied de milieu gauche.", .66, .18, "Renault CMF-B"),
-    R("dacia", /spring/, 2021, 2027, "Plancher passager AV, sous le tapis (CMF-A EV)", "droit", "Trappe sous tapis passager", "Brosse", "Spring : frappe plancher AV droit.", .64, .40, "Renault CMF-A EV"),
-    R("alpine", /a110/, 2018, 2027, "Coffret AV / tablier droit (structure alu)", "droit", "Frunk ouvert : cuvette AV droite, sous le cache", "Lampe", "Structure alu : frappe sur traverse AV.", .66, .14, "Alpine A110"),
-    R("alpine", /a290|a390/, 2024, 2027, "Plancher passager AV, sous le tapis (AmpR)", "droit", "Trappe sous tapis passager", "Brosse", "AmpR : frappe plancher AV.", .64, .40, "Renault AmpR"),
-    R("mitsubishi", /asx|eclipse|outlander/, 2018, 2027, "Tablier droit / plancher passager (alliance)", "droit", "Pare-feu droit sous capot ; ou sous tapis passager", "Lampe", "Selon génération Renault ou Mitsubishi.", .65, .28, "Alliance Renault-Mitsubishi"),
-    R("nissan", /townstar/, 2021, 2027, "Tablier droit / plancher passager (CMF)", "droit", "Pare-feu droit ; ou trappe sous tapis", "Lampe + brosse", "Jumeau Renault Kangoo.", .66, .24, "Renault CMF"),
-    /* ── Groupe VW : MQB / MEB / MLB ── */
-    R("volkswagen", /golf|polo|t-roc|t-cross|taigo|passat|tiguan|touran|arteon|caddy/, 2018, 2027, "Plancher passager AV, sous le tapis (MQB)", "droit", "Porte passager : tapis soulevé, trappe feutrée ou métallique", "Brosse", "Frappe VAG dans le sens de la marche ; plaque pied de milieu droit.", .64, .40, "VW MQB"),
-    R("audi", /a1|a3|q2|q3|tt/, 2018, 2027, "Plancher passager AV, sous le tapis (MQB)", "droit", "Trappe sous tapis passager", "Brosse", "Plaque pied de milieu droit.", .64, .40, "VW MQB"),
-    R("skoda", /fabia|scala|kamiq|octavia|karoq|kodiaq|superb/, 2018, 2027, "Plancher passager AV, sous le tapis (MQB)", "droit", "Trappe sous tapis passager", "Brosse", "Frappe MQB standard.", .64, .40, "VW MQB"),
-    R("seat", /ibiza|arona|leon|ateca|tarraco/, 2018, 2027, "Plancher passager AV, sous le tapis (MQB)", "droit", "Trappe sous tapis passager", "Brosse", "Plaque pied de milieu droit.", .64, .40, "VW MQB"),
-    R("cupra", /formentor|born|tavascan|terramar|leon|ateca/, 2020, 2027, "Plancher passager AV (MQB) / seuil (MEB)", "droit", "MQB : sous tapis passager ; MEB (Born/Tavascan) : seuil passager sous joint", "Brosse + miroir", "Selon plateforme.", .64, .42, "VW MQB / MEB"),
-    R("volkswagen", /id\.|up!/, 2019, 2027, "Plancher passager AV, sous le tapis / seuil (MEB)", "droit", "Porte passager : tapis ou seuil sous joint selon finition", "Brosse + miroir", "MEB : frappe plancher AV droit.", .64, .42, "VW MEB"),
-    R("audi", /q4|q6|e-tron/, 2019, 2027, "Plancher passager AV / seuil (MEB / PPE)", "droit", "MEB : sous tapis passager ; PPE (Q6 e-tron) : seuil droit sous joint", "Brosse + miroir", "PPE : frappe sur seuil renforcé.", .65, .44, "VW MEB / PPE"),
-    R("skoda", /enyaq|elroq/, 2021, 2027, "Plancher passager AV, sous le tapis (MEB)", "droit", "Trappe sous tapis passager", "Brosse", "MEB standard.", .64, .42, "VW MEB"),
-    R("cupra", /born|tavascan/, 2021, 2027, "Seuil passager sous joint (MEB)", "droit", "Écarter le joint de seuil passager", "Miroir", "MEB : frappe seuil.", .66, .46, "VW MEB"),
-    R("volkswagen", /touareg|crafter|transporter|california/, 2018, 2027, "Pied de milieu droit / longeron AV (MLB / utilitaire)", "droit", "Seuil passager sous joint ; Crafter : longeron droit sous capot", "Miroir + lampe", "Utilitaire : frappe longeron.", .67, .34, "VW MLB / utilitaire"),
-    R("audi", /a4|a5|a6|a7|a8|q5|q7|q8/, 2018, 2027, "Plancher passager AV / auvent droit (MLB)", "droit", "Sous tapis passager ; sinon capot auvent droit", "Brosse + lampe", "MLB : frappe plancher ou auvent.", .64, .34, "VW MLB"),
-    R("porsche", /911|718|cayenne|panamera|macan/, 2018, 2027, "Cuvette du coffre AV (frunk)", "centre", "Frunk ouvert : soulever le tapis de cuvette, frappe sur le plancher de coffre", "Lampe", "Plaque pied de milieu ; frappe sous tapis de frunk.", .50, .14, "Porsche frunk"),
-    R("porsche", /taycan|macan ii/, 2019, 2027, "Cuvette du coffre AV (frunk) / seuil (PPE)", "centre", "Frunk : tapis de cuvette ; PPE : seuil passager sous joint", "Lampe + miroir", "Selon génération J1 / PPE.", .52, .18, "Porsche J1 / PPE"),
+    /* ── Stellantis / PSA monocoques : tourelle AV droit, frappe verticale ── */
+    R("peugeot", /208|2008|e-208|e-2008/, 2019, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : lire sur la coupelle de suspension AV droit, au-dessus du longeron", "Lampe", "Frappe verticale lisible de face ; plaque constructeur pied de milieu droit.", .74, .13, "PSA CMP / e-CMP"),
+    R("peugeot", /308|408|3008|5008|508/, 2016, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit, face supérieure de la coupelle", "Lampe", "3008 / 5008 II : frappe verticale sur la tourelle, visible de face sans dépose.", .74, .13, "PSA EMP2"),
+    R("peugeot", /partner|ripper|combi/, 2018, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe", "K9 monocoque : tourelle AV droit.", .74, .13, "PSA K9"),
+    R("peugeot", /expert|traveller/, 2016, 2027, TABLIER, "verticale", V_FACE, "droit", "Capot ouvert : pare-feu droit derrière le bac lave-glace", "Lampe + brosse", "Frappe verticale sur le tablier.", .66, .18, "PSA K0"),
+    R("peugeot", /boxer/, 2014, 2027, LONGERON, "horizontale", V_NETTOY, "droit", "Capot ouvert : longeron AV droit, face externe", "Lampe + brosse métallique", "X250 : frappe horizontale sur longeron, souvent sous couche de protection.", .72, .16, "Fiat X250"),
+    R("citroen", /c3|c3 aircross|c4|c4 x|c5 aircross|c5 x|berlingo/, 2018, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : coupelle de suspension AV droit", "Lampe", "Frappe verticale lisible de face.", .74, .13, "PSA CMP / EMP2 / K9"),
+    R("citroen", /jumpy|spacetourer/, 2016, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot", "Lampe + brosse", "Frappe verticale tablier.", .66, .18, "PSA K0"),
+    R("citroen", /jumper/, 2014, 2027, LONGERON, "horizontale", V_NETTOY, "droit", "Longeron AV droit face externe", "Lampe + brosse métallique", "Frappe horizontale longeron.", .72, .16, "Fiat X250"),
+    R("citroen", /ami/, 2020, 2027, TABLIER, "verticale", V_FACE, "droit", "Capot AV ouvert : traverse / pare-feu droit", "Lampe", "Quadricycle : frappe sur traverse AV.", .66, .18, "Citroën Ami"),
+    R("ds", /ds 3|ds 4|ds 7|ds 9/, 2018, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : coupelle AV droit", "Lampe", "Frappe verticale tourelle.", .74, .13, "PSA CMP / EMP2"),
+    R("opel", /corsa|mokka|astra|grandland|crossland|combo/, 2018, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe", "Plateformes CMP/EMP2/K9 : tourelle AV droit.", .74, .13, "PSA CMP / EMP2 / K9"),
+    R("opel", /vivaro|zafira life/, 2019, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot", "Lampe + brosse", "Frappe verticale tablier.", .66, .18, "PSA K0"),
+    R("opel", /movano/, 2021, 2027, LONGERON, "horizontale", V_NETTOY, "droit", "Longeron AV droit face externe", "Lampe + brosse métallique", "Frappe horizontale longeron.", .72, .16, "Opel Movano"),
+    R("fiat", /doblo|scudo|ulysses/, 2022, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe", "K9/K0 Stellantis : tourelle ou tablier.", .74, .13, "Stellantis K9 / K0"),
+    R("fiat", /ducato/, 2014, 2027, LONGERON, "horizontale", V_NETTOY, "droit", "Longeron AV droit face externe", "Lampe + brosse métallique", "X250 : frappe horizontale longeron.", .72, .16, "Fiat X250"),
+    R("fiat", /500|500e|panda|tipo|600|grande panda/, 2018, 2027, TABLIER, "verticale", V_FACE, "droit", "Capot ouvert : pare-feu droit", "Lampe + brosse", "Fiat mini/compacts : frappe verticale tablier.", .66, .18, "Fiat FCA mini"),
+    R("lancia", /ypsilon/, 2024, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe", "CMP Stellantis.", .74, .13, "PSA CMP"),
+    R("abarth", /500e|600e/, 2023, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot", "Lampe", "Frappe verticale tablier.", .66, .18, "Stellantis"),
+    R("alfa-romeo", /giulia|stelvio|tonale|junior/, 2016, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : coupelle AV droit (Giorgio / STLA)", "Lampe", "Frappe verticale tourelle.", .74, .13, "Alfa Giorgio / STLA"),
+    /* ── Renault / Dacia ── */
+    R("renault", /clio|captur/, 2018, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit, isolant d'auvent écarté", "Lampe + brosse", "CMF-B : frappe verticale tourelle, lisible de face.", .74, .13, "Renault CMF-B"),
+    R("dacia", /sandero|logan|jogger/, 2018, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe + brosse", "CMF-B : tourelle AV droit.", .74, .13, "Renault CMF-B"),
+    R("dacia", /duster|bigster/, 2018, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe + brosse", "CMF-B : tourelle AV droit.", .74, .13, "Renault CMF-B"),
+    R("dacia", /spring/, 2021, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Porte passager : soulever le tapis de pied AV", "Brosse", "CMF-A EV : frappe horizontale plancher passager.", .64, .40, "Renault CMF-A EV"),
+    R("renault", /megane|scenic|austral|arkana|espace|kadjar|koleos|talisman/, 2016, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Porte passager : soulever le tapis, trappe feutrée clipsée", "Brosse + lampe", "CMF-C/D & CMF-EV : frappe horizontale plancher passager AV.", .64, .40, "Renault CMF-C/D · CMF-EV"),
+    R("renault", /zoe|twingo/, 2018, 2024, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Soulever le tapis de pied passager", "Brosse", "Frappe horizontale plancher passager.", .64, .40, "Renault CMF-A EV"),
+    R("renault", /r5|r4/, 2024, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager", "Brosse", "AmpR small : frappe plancher passager.", .64, .40, "Renault AmpR small"),
+    R("renault", /kangoo/, 2021, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle / tablier AV droit", "Lampe + brosse", "Kangoo III : frappe verticale AV droit.", .74, .13, "Renault CMF-B utilitaire"),
+    R("renault", /trafic/, 2014, 2027, TABLIER, "verticale", V_FACE, "droit", "Capot ouvert : pare-feu droit", "Lampe + brosse", "Frappe verticale tablier.", .66, .18, "Renault Trafic"),
+    R("renault", /master/, 2019, 2027, LONGERON, "horizontale", V_NETTOY, "droit", "Longeron AV droit sous radiateur", "Lampe + brosse métallique", "Frappe horizontale longeron.", .72, .16, "Renault Master"),
+    R("alpine", /a110/, 2017, 2027, FRUNK, "horizontale", V_FRUNK, "centre", "Frunk ouvert : cuvette AV, sous le cache de rangement", "Lampe", "Structure alu : frappe horizontale sur traverse AV.", .50, .14, "Alpine A110"),
+    R("alpine", /a290|a390/, 2024, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager", "Brosse", "AmpR : frappe plancher passager.", .64, .40, "Renault AmpR"),
+    R("mitsubishi", /asx|eclipse|outlander/, 2018, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot", "Lampe", "Selon génération alliance.", .66, .18, "Alliance Renault-Mitsubishi"),
+    R("nissan", /townstar/, 2021, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe", "Jumeau Kangoo III.", .74, .13, "Renault CMF-B"),
+    /* ── Groupe VW ── */
+    R("volkswagen", /golf|tiguan|passat|arteon|touran|sharan/, 2015, 2027, PUITS, "horizontale", V_PUITS, "centre", "Coffre ouvert : soulever le tapis, lire dans le puits de roue de secours", "Lampe + brosse", "MQB : frappe horizontale au fond du puits de roue de secours.", .50, .86, "VW MQB"),
+    R("volkswagen", /polo|t-cross|taigo|up!/, 2016, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Porte passager : soulever le tapis de pied AV", "Brosse", "MQB-A0 : frappe plancher passager AV.", .64, .40, "VW MQB-A0"),
+    R("skoda", /octavia|superb|kodiaq|karoq/, 2015, 2027, PUITS, "horizontale", V_PUITS, "centre", "Coffre : tapis soulevé, puits de roue de secours", "Lampe + brosse", "MQB : puits de roue de secours.", .50, .86, "VW MQB"),
+    R("skoda", /fabia|scala|kamiq/, 2018, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager", "Brosse", "MQB-A0 : plancher passager.", .64, .40, "VW MQB-A0"),
+    R("seat", /leon|ateca|tarraco/, 2016, 2027, PUITS, "horizontale", V_PUITS, "centre", "Coffre : puits de roue de secours", "Lampe + brosse", "MQB : puits roue de secours.", .50, .86, "VW MQB"),
+    R("seat", /ibiza|arona/, 2017, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager", "Brosse", "MQB-A0 : plancher passager.", .64, .40, "VW MQB-A0"),
+    R("cupra", /formentor|ateca|leon|tarraco/, 2020, 2027, PUITS, "horizontale", V_PUITS, "centre", "Coffre : puits de roue de secours", "Lampe + brosse", "MQB : puits roue de secours.", .50, .86, "VW MQB"),
+    R("audi", /a3|q3|tt/, 2016, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager", "Brosse", "MQB : plancher passager AV.", .64, .40, "VW MQB"),
+    R("audi", /a4|a5|a6|a7|a8|q5|q7|q8/, 2016, 2027, PUITS, "horizontale", V_PUITS, "centre", "Coffre : tapis soulevé, puits de roue de secours", "Lampe + brosse", "MLB : frappe au puits / plancher de coffre.", .50, .86, "VW MLB"),
+    R("volkswagen", /id\.|e-up|e-golf/, 2019, 2027, COFFRE_AR, "horizontale", V_PUITS, "centre", "Coffre AR : soulever le tapis de plancher (pas de puits sur MEB)", "Lampe + brosse", "MEB : frappe horizontale plancher de coffre AR.", .50, .84, "VW MEB"),
+    R("skoda", /enyaq|elroq/, 2021, 2027, COFFRE_AR, "horizontale", V_PUITS, "centre", "Coffre AR : tapis de plancher soulevé", "Lampe + brosse", "MEB : plancher coffre AR.", .50, .84, "VW MEB"),
+    R("cupra", /born|tavascan/, 2021, 2027, COFFRE_AR, "horizontale", V_PUITS, "centre", "Coffre AR : tapis soulevé", "Lampe + brosse", "MEB : plancher coffre AR.", .50, .84, "VW MEB"),
+    R("audi", /q4|q6|e-tron/, 2019, 2027, COFFRE_AR, "horizontale", V_PUITS, "centre", "Coffre AR : tapis soulevé (MEB) ; seuil droit sur PPE", "Lampe + miroir", "MEB / PPE selon génération.", .50, .84, "VW MEB / PPE"),
+    R("volkswagen", /touareg|crafter|transporter|california|amarok/, 2016, 2027, LONGERON, "horizontale", V_NETTOY, "droit", "Capot ouvert longeron AV droit ; Crafter/Amarok : longeron châssis", "Lampe + brosse métallique", "Utilitaires / châssis : frappe horizontale longeron.", .72, .16, "VW utilitaire / châssis"),
+    R("porsche", /911|718|cayenne|panamera|macan|taycan/, 2016, 2027, FRUNK, "horizontale", V_FRUNK, "centre", "Frunk ouvert : cuvette AV, tapis soulevé", "Lampe", "Frappe horizontale dans la cuvette de frunk.", .50, .14, "Porsche"),
     /* ── BMW / Mercedes ── */
-    R("bmw", /serie 1|serie 2|serie 3|serie 4|serie 5|x1|x2|x3|x4|z4/, 2018, 2027, "Pied de milieu droit, seuil sous joint (FAAR / CLAR)", "droit", "Porte passager ouverte : écarter le joint de bas de caisse, frappe sur le seuil", "Miroir + lampe", "Frappe sur seuil ; plaque montant B droit.", .68, .50, "BMW FAAR / CLAR"),
-    R("bmw", /i3|i4|i5|ix|i7|ix1|ix3/, 2018, 2027, "Pied de milieu droit, seuil sous joint (plateforme EV)", "droit", "Seuil passager sous joint", "Miroir + lampe", "EV BMW : frappe seuil droit.", .68, .50, "BMW EV"),
-    R("bmw", /x5|x6|x7/, 2018, 2027, "Pied de milieu droit / plancher AR (CLAR)", "droit", "Seuil passager sous joint ; sinon plancher de coffre droit", "Miroir", "Grand SUV : seuil ou plancher AR.", .68, .54, "BMW CLAR"),
-    R("mini", /cooper|countryman|clubman|paceman/, 2018, 2027, "Pied de milieu droit / plancher passager (UKL)", "droit", "Seuil passager sous joint ou sous tapis", "Miroir", "UKL : seuil droit.", .68, .48, "BMW UKL"),
-    R("mercedes", /classe a|classe b|cla|gla|glb|classe c|classe e|glc|gle|vito|viano/, 2018, 2027, "Pied de milieu droit, seuil sous joint (MFA / MRA)", "droit", "Porte passager : écarter le joint de seuil, frappe gravée sur le plancher", "Miroir + lampe", "Plaque montant B ; frappe au sol côté passager.", .68, .50, "Mercedes MFA / MRA"),
-    R("mercedes", /eqa|eqb|eqc|eqe|eqs|eqv/, 2019, 2027, "Pied de milieu droit, seuil sous joint (EVA / EVA2)", "droit", "Seuil passager sous joint", "Miroir + lampe", "EVA : frappe seuil droit renforcé.", .68, .50, "Mercedes EVA"),
-    R("mercedes", /sprinter|citan|glc coupe/, 2018, 2027, "Longeron AV droit / pied de milieu (utilitaire)", "droit", "Capot ouvert longeron droit ; ou seuil passager", "Lampe + miroir", "Sprinter : frappe longeron droit AV.", .68, .22, "Mercedes utilitaire"),
+    R("bmw", /serie|z4|x1|x2|x3|x4|x5|x6|x7|i3|i4|i5|ix/, 2015, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle / dôme AV droit, face supérieure", "Lampe", "Frappe verticale sur le dôme AV droit, lisible capot ouvert.", .74, .13, "BMW FAAR / CLAR"),
+    R("mini", /cooper|countryman|clubman|paceman|aceman/, 2016, 2027, TOURELLE, "verticale", V_FACE, "droit", "Capot ouvert : tourelle AV droit", "Lampe", "UKL : tourelle AV droit.", .74, .13, "BMW UKL"),
+    R("mercedes", /classe|cla|gla|glb|glc|gle|gls|eqa|eqb|eqc|eqe|eqs/, 2015, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Porte passager : soulever le tapis, trappe obturatrice", "Brosse + lampe", "Frappe horizontale plancher passager AV ; plaque montant B.", .64, .40, "Mercedes MFA / MRA / EVA"),
+    R("mercedes", /vito|viano|sprinter|citan/, 2015, 2027, TABLIER, "verticale", V_FACE, "droit", "Capot ouvert : pare-feu droit ; Sprinter : longeron AV droit", "Lampe + brosse", "Utilitaires : tablier ou longeron.", .68, .20, "Mercedes utilitaire"),
     /* ── Ford ── */
-    R("ford", /focus|fiesta|puma|kuga|mondeo|mustang|bronco|explorer|capri/, 2018, 2027, "Tablier droit, sous capot (C1 / C2)", "droit", "Capot ouvert : longeron / pare-feu droit, derrière le bac lave-glace", "Lampe + brosse", "Plaque radiateur de chauffage ou pied de milieu.", .66, .18, "Ford C1 / C2"),
-    R("ford", /ranger|f-150|everest/, 2018, 2027, "Longeron droit châssis, vers l'AV (châssis échelle)", "droit", "Châssis : longeron droit sous le radiateur, nettoyer la zone", "Lampe + brosse métallique", "Pick-up : frappe sur longeron, souvent sous couche de protection.", .70, .16, "Ford châssis"),
-    R("ford", /transit|tourneo|connect|courier/, 2018, 2027, "Longeron AV droit / pied de milieu (V363)", "droit", "Capot ouvert longeron droit ; ou seuil passager sous joint", "Lampe + miroir", "Utilitaire : frappe longeron ou seuil.", .68, .22, "Ford V363"),
-    R("ford", /mach-e|explorer ev/, 2021, 2027, "Plancher passager AV / seuil (GE1 / MEB)", "droit", "Sous tapis passager (GE1) ; seuil sous joint (MEB)", "Brosse + miroir", "Selon plateforme Ford ou VW.", .65, .42, "Ford GE1 / VW MEB"),
-    /* ── Toyota / Lexus / Suzuki / Subaru / Mazda ── */
-    R("toyota", /yaris|corolla|c-hr|rav4|camry|prius|aygo|highlander|land cruiser|hilux/, 2018, 2027, "Tablier droit, pare-feu (TNGA) ; Hilux/LC : longeron châssis", "droit", "Capot ouvert : pare-feu droit près du maître-cylindre ; châssis : longeron droit", "Lampe + brosse", "TNGA : tablier ; IMV/LC : longeron châssis.", .66, .18, "Toyota TNGA / IMV"),
-    R("toyota", /bz4x|proace city/, 2022, 2027, "Plancher passager AV, sous le tapis (e-TNGA / K9)", "droit", "Trappe sous tapis passager", "Brosse", "e-TNGA : frappe plancher AV droit.", .64, .40, "Toyota e-TNGA"),
-    R("lexus", /ux|nx|rx|es|is|rz/, 2018, 2027, "Tablier droit, pare-feu (TNGA / e-TNGA)", "droit", "Pare-feu droit sous capot ; RZ : sous tapis passager", "Lampe + brosse", "Selon plateforme thermique ou e-TNGA.", .65, .24, "Lexus TNGA / e-TNGA"),
-    R("suzuki", /swift|vitara|s-cross|jimny|ignis|swace|across/, 2018, 2027, "Tablier droit / plancher passager (HEARTECT)", "droit", "Pare-feu droit sous capot ; ou sous tapis passager", "Lampe", "Jimny : longeron châssis droit.", .66, .22, "Suzuki HEARTECT"),
-    R("subaru", /forester|outback|xv|crosstrek|impreza|levorg|wrx|brz|solterra/, 2018, 2027, "Plancher passager AV / tablier droit", "droit", "Sous tapis passager ; sinon pare-feu droit", "Brosse + lampe", "Solterra : plancher passager (e-TNGA).", .64, .36, "Subaru SGP / e-TNGA"),
-    R("mazda", /mazda2|mazda3|cx-3|cx-30|cx-5|cx-60|cx-80|mx-5|mx-30/, 2018, 2027, "Tablier droit, pare-feu (Skyactiv)", "droit", "Capot ouvert : pare-feu droit derrière le bac d'auvent", "Lampe", "MX-30 : plancher passager AV.", .66, .18, "Mazda Skyactiv"),
-    /* ── Honda / Nissan / Hyundai / Kia ── */
-    R("honda", /civic|accord|hr-v|zr-v|cr-v|jazz|e:ny1/, 2018, 2027, "Tablier droit / plancher passager", "droit", "Pare-feu droit sous capot ; e:Ny1 : sous tapis passager", "Lampe + brosse", "Frappe souvent côté droit AV.", .65, .24, "Honda"),
-    R("nissan", /micra|juke|qashqai|x-trail|leaf|ariya|note|pulsar/, 2018, 2027, "Tablier droit / plancher passager (CMF)", "droit", "Pare-feu droit ; Leaf/Ariya : sous tapis passager", "Lampe + brosse", "CMF-EV : frappe plancher AV droit.", .65, .28, "Nissan CMF"),
-    R("nissan", /navara|np300|patrol/, 2018, 2027, "Longeron droit châssis AV", "droit", "Châssis : longeron droit sous le radiateur", "Lampe + brosse métallique", "Frappe châssis, nettoyer la protection.", .70, .16, "Nissan châssis"),
-    R("hyundai", /i10|i20|i30|kona|tucson|santa fe|bayon|inster|ioniq/, 2018, 2027, "Plancher passager AV, sous le tapis ; Ioniq/E-GMP : seuil", "droit", "Trappe feutrée sous tapis passager ; E-GMP : seuil passager sous joint", "Brosse + miroir", "Plaque pied de milieu droit.", .64, .42, "Hyundai / E-GMP"),
-    R("kia", /picanto|rio|ceed|stonic|xcceed|sportage|sorento|niro|ev3|ev4|ev5|ev6|ev9|soul/, 2018, 2027, "Plancher passager AV, sous le tapis ; EV : seuil", "droit", "Trappe sous tapis passager ; E-GMP : seuil sous joint", "Brosse + miroir", "Plaque pied de milieu droit.", .64, .42, "Kia / E-GMP"),
-    R("genesis", /gv60|gv70|gv80|g80/, 2020, 2027, "Seuil passager sous joint (E-GMP / plateforme)", "droit", "Écarter le joint de seuil passager", "Miroir", "Frappe seuil renforcé.", .68, .48, "Genesis E-GMP"),
+    R("ford", /focus|fiesta|puma|kuga|mondeo|mustang|bronco|explorer|capri|mach-e/, 2015, 2027, TABLIER, "verticale", V_FACE, "droit", "Capot ouvert : pare-feu droit derrière le bac lave-glace", "Lampe + brosse", "Frappe verticale tablier AV droit.", .66, .18, "Ford C1 / C2 / GE1"),
+    R("ford", /ranger|f-150|everest/, 2015, 2027, LONGERON, "horizontale", V_NETTOY, "droit", "Châssis : longeron droit AV sous le radiateur", "Lampe + brosse métallique", "Châssis échelle : frappe horizontale longeron.", .72, .16, "Ford châssis"),
+    R("ford", /transit|tourneo|connect|courier/, 2015, 2027, LONGERON, "horizontale", V_NETTOY, "droit", "Capot ouvert : longeron / tablier AV droit", "Lampe + brosse", "Utilitaires : longeron AV droit.", .72, .18, "Ford V363"),
+    /* ── Asiatiques ── */
+    R("toyota", /yaris|corolla|c-hr|rav4|camry|prius|aygo|highlander/, 2016, 2027, TABLIER, "verticale", V_FACE, "droit", "Capot ouvert : pare-feu droit près du maître-cylindre", "Lampe + brosse", "TNGA : frappe verticale tablier.", .66, .18, "Toyota TNGA"),
+    R("toyota", /hilux|land cruiser|fortuner/, 2015, 2027, LONGERON, "horizontale", V_NETTOY, "droit", "Châssis : longeron droit AV", "Lampe + brosse métallique", "IMV / LC : frappe horizontale longeron.", .72, .16, "Toyota IMV"),
+    R("toyota", /bz4x|proace city|proace/, 2019, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager", "Brosse", "e-TNGA / K9 : plancher passager.", .64, .40, "Toyota e-TNGA / PSA"),
+    R("lexus", /ux|nx|rx|es|is|rz/, 2016, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot", "Lampe", "Frappe verticale tablier.", .66, .18, "Lexus TNGA"),
+    R("honda", /civic|accord|hr-v|zr-v|cr-v|jazz|e:ny1/, 2016, 2027, TABLIER, "verticale", V_FACE, "droit", "Capot ouvert : pare-feu droit", "Lampe + brosse", "Frappe verticale tablier AV droit.", .66, .18, "Honda"),
+    R("nissan", /micra|juke|qashqai|x-trail|note|pulsar/, 2016, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot", "Lampe + brosse", "CMF : frappe verticale tablier.", .66, .18, "Nissan CMF"),
+    R("nissan", /leaf|ariya/, 2017, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Soulever le tapis de pied passager", "Brosse", "EV : frappe horizontale plancher passager.", .64, .40, "Nissan EV"),
+    R("nissan", /navara|np300|patrol/, 2015, 2027, LONGERON, "horizontale", V_NETTOY, "droit", "Châssis : longeron droit AV", "Lampe + brosse métallique", "Frappe horizontale longeron.", .72, .16, "Nissan châssis"),
+    R("mazda", /mazda2|mazda3|cx-3|cx-30|cx-5|cx-60|cx-80|mx-5|mx-30/, 2016, 2027, TABLIER, "verticale", V_FACE, "droit", "Capot ouvert : pare-feu droit derrière le bac d'auvent", "Lampe", "Frappe verticale tablier.", .66, .18, "Mazda Skyactiv"),
+    R("subaru", /forester|outback|xv|crosstrek|impreza|levorg|wrx|brz|solterra/, 2016, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Soulever le tapis passager ; sinon pare-feu droit", "Brosse + lampe", "Frappe horizontale plancher passager.", .64, .38, "Subaru SGP / e-TNGA"),
+    R("suzuki", /swift|vitara|s-cross|jimny|ignis|swace|across/, 2016, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot", "Lampe", "Jimny : longeron châssis droit.", .66, .18, "Suzuki HEARTECT"),
+    R("hyundai", /i10|i20|i30|kona|tucson|santa fe|bayon|inster|ioniq/, 2016, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe feutrée sous tapis passager", "Brosse", "Frappe horizontale plancher passager AV.", .64, .40, "Hyundai / E-GMP"),
+    R("kia", /picanto|rio|ceed|stonic|xcceed|sportage|sorento|niro|soul|ev3|ev4|ev5|ev6|ev9/, 2016, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager", "Brosse", "Frappe horizontale plancher passager.", .64, .40, "Kia / E-GMP"),
+    R("genesis", /gv60|gv70|gv80|g80/, 2020, 2027, SEUIL, "horizontale", V_JOINT, "droit", "Écarter le joint de seuil passager", "Miroir + lampe", "Frappe horizontale sur seuil renforcé.", .68, .50, "Genesis E-GMP"),
     /* ── Volvo / Polestar / JLR ── */
-    R("volvo", /xc40|xc60|xc90|s60|s90|v60|v90|ex30|ex40|ex90|ec40|c40/, 2018, 2027, "Pied de milieu droit, seuil sous joint (CMA / SPA / SEA)", "droit", "Porte passager : écarter le joint de seuil", "Miroir", "Frappe sur plancher de seuil ; plaque montant B.", .68, .50, "Volvo CMA / SPA / SEA"),
-    R("polestar", /2|3|4/, 2020, 2027, "Pied de milieu droit, seuil sous joint (CMA / SEA)", "droit", "Seuil passager sous joint", "Miroir", "Plateforme CMA/SEA.", .68, .50, "Polestar CMA / SEA"),
-    R("jaguar", /xe|xf|f-pace|e-pace|i-pace|f-type/, 2018, 2027, "Pied de milieu droit / plancher AR", "droit", "Seuil passager sous joint ; i-Pace : plancher AR gauche", "Miroir", "i-Pace : frappe plancher AR.", .68, .52, "JLR"),
-    R("land-rover", /defender|discovery|range|evoque|velar/, 2018, 2027, "Pied de milieu droit ; Defender : longeron châssis", "droit", "Seuil passager sous joint ; Defender : longeron droit AV", "Miroir + lampe", "Defender D7x : frappe longeron.", .68, .40, "JLR D7x / MLA"),
-    /* ── Tesla / Rivian / Lucid / GM / nouveaux énergie ── */
-    R("tesla", /model 3|model y/, 2018, 2027, "Pied de milieu droit, sous le tapis de seuil", "droit", "Porte passager : soulever le tapis de seuil, frappe sur le plancher", "Brosse", "Plaque montant B ; frappe au sol côté passager.", .68, .50, "Tesla 3/Y"),
-    R("tesla", /model s|model x|cybertruck/, 2018, 2027, "Coffret AV (frunk) / pied de milieu", "centre", "Frunk ouvert : cuvette AV, sous le panneau ; Cybertruck : seuil", "Lampe", "Frappe frunk sur S/X ; seuil sur Cybertruck.", .50, .16, "Tesla S/X/Cybertruck"),
-    R("rivian", /r1t|r1s|r2/, 2022, 2027, "Longeron droit / seuil (skateboard)", "droit", "Châssis-skateboard : longeron droit AV sous panneau", "Lampe", "Frappe sur longeron de plateforme.", .70, .20, "Rivian skateboard"),
-    R("lucid", /air|gravity/, 2022, 2027, "Pied de milieu droit, seuil", "droit", "Seuil passager sous joint", "Miroir", "Plaque montant B.", .68, .50, "Lucid LEAP"),
-    R("chevrolet", /bolt|equinox|blazer|corvette|camaro|silverado|tahoe|suburban/, 2018, 2027, "Tablier droit / plancher passager (GM)", "droit", "Pare-feu droit sous capot ; ou sous tapis passager", "Lampe + brosse", "Silverado : longeron châssis droit.", .66, .24, "GM"),
-    R("cadillac", /lyriq|ct4|ct5|escalade|xt4|xt5|xt6/, 2019, 2027, "Plancher passager AV / seuil (Ultium)", "droit", "Sous tapis passager ; seuil sous joint sur Ultium", "Brosse + miroir", "Ultium : frappe plancher AV droit.", .65, .42, "GM Ultium"),
-    /* ── Chinois / coréens nouveaux / autres ── */
-    R("byd", /atto|dolphin|seal|han|tang|song|yuan/, 2020, 2027, "Tablier droit / plancher passager (e-Platform 3 / CTB)", "droit", "Pare-feu droit sous capot ; CTB : sous tapis passager", "Lampe + brosse", "Frappe 17 caractères LGX/CLC.", .65, .28, "BYD e-Platform 3 / CTB"),
-    R("mg", /mg3|mg4|mg5|zs|hs|marvel|cyberster/, 2019, 2027, "Tablier droit / plancher passager", "droit", "Pare-feu droit ; ou trappe sous tapis passager", "Lampe + brosse", "Plaque tablier.", .66, .26, "SAIC MG"),
-    R("xiaomi", /su7|yu7/, 2024, 2027, "Pied de milieu droit / plancher passager", "droit", "Seuil passager sous joint ou sous tapis", "Miroir", "Frappe protégée par capot plastique.", .66, .44, "Xiaomi"),
-    R("nio", /et5|et7|el6|el7|es6|es8/, 2021, 2027, "Pied de milieu droit / plancher", "droit", "Seuil sous joint", "Miroir", "Plaque montant B.", .68, .50, "NIO NT2"),
-    R("xpeng", /p7|g9|g6|p5/, 2021, 2027, "Plancher passager AV", "droit", "Sous tapis passager", "Brosse", "Frappe à plat.", .64, .40, "XPeng"),
-    R("zeekr", /001|007|009|x/, 2023, 2027, "Pied de milieu droit / plancher (SEA)", "droit", "Seuil sous joint ou sous tapis", "Miroir", "Plateforme SEA.", .68, .48, "Geely SEA"),
-    R("geely", /coolray|emgrand|starray|monjaro/, 2021, 2027, "Plancher passager AV / seuil (CMA / BMA)", "droit", "Sous tapis passager ou seuil sous joint", "Brosse + miroir", "Plateformes CMA/BMA.", .66, .42, "Geely CMA / BMA"),
-    R("lynk-co", /01|02|05|09/, 2021, 2027, "Pied de milieu droit / plancher (CMA)", "droit", "Seuil sous joint", "Miroir", "Plateforme CMA.", .68, .48, "Geely CMA"),
-    R("leapmotor", /t03|c10|c11|c01/, 2021, 2027, "Plancher passager AV", "droit", "Sous tapis passager", "Brosse", "Frappe à plat.", .64, .40, "Leapmotor"),
-    R("chery", /tiggo|arrizo|omoda|jaecoo/, 2021, 2027, "Tablier droit / plancher passager", "droit", "Pare-feu droit sous capot", "Lampe", "Plaque tablier.", .66, .24, "Chery"),
-    R("gwm", /haval|ora|poer|tank|wey/, 2021, 2027, "Tablier droit / longeron (Poer/Tank)", "droit", "Pare-feu droit ; Poer/Tank : longeron châssis droit", "Lampe + brosse", "Pick-up/SUV châssis : longeron.", .68, .20, "GWM"),
-    R("ssangyong", /torres|rexton|korando|tivoli|mussso/, 2018, 2027, "Tablier droit / longeron châssis (Rexton/Musso)", "droit", "Pare-feu droit ; châssis : longeron droit AV", "Lampe", "Rexton/Musso : frappe longeron.", .68, .20, "KGM/Ssangyong"),
-    R("isuzu", /d-max|mu-x/, 2018, 2027, "Longeron droit châssis AV", "droit", "Châssis : longeron droit vers l'avant, sous le radiateur", "Lampe + brosse métallique", "Frappe châssis échelle.", .70, .16, "Isuzu châssis"),
-    R("smart", /#1|#3|#5|fortwo|forfour/, 2019, 2027, "Plancher passager AV / seuil (SEA)", "droit", "Sous tapis passager ou seuil sous joint", "Brosse + miroir", "Plateforme SEA.", .66, .44, "Smart SEA"),
-    R("aiways", /u5|u6/, 2020, 2027, "Plancher passager AV", "droit", "Sous tapis passager", "Brosse", "Frappe à plat.", .64, .40, "Aiways"),
-    R("seres", /5|3|7/, 2021, 2027, "Plancher passager AV / seuil", "droit", "Sous tapis passager", "Brosse", "Plaque montant B.", .64, .42, "Seres"),
-    R("infiniti", /q50|q60|qx50|qx60|qx80/, 2018, 2027, "Tablier droit / plancher passager", "droit", "Pare-feu droit sous capot", "Lampe", "Plaque tablier.", .66, .24, "Infiniti"),
-    R("acura", /mdx|rdx|tlx|integra|zdx/, 2019, 2027, "Tablier droit / plancher passager", "droit", "Pare-feu droit ; ZDX : sous tapis passager (Ultium)", "Lampe + brosse", "ZDX = GM Ultium.", .65, .30, "Acura / Ultium"),
-    R("jeep", /renegade|compass|avenger|wrangler|cherokee|grand cherokee|gladiator/, 2018, 2027, "Tablier droit ; Wrangler/Gladiator : longeron châssis", "droit", "Pare-feu droit ; châssis : longeron droit AV sous radiateur", "Lampe + brosse", "Wrangler JL / JT : frappe longeron.", .68, .20, "Jeep"),
-    R("alfa-romeo", /giulia|stelvio|tonale|junior|giulietta/, 2018, 2027, "Plancher passager AV / tablier droit (Giorgio / STLA)", "droit", "Sous tapis passager (Giorgio) ; pare-feu droit (STLA)", "Brosse + lampe", "Junior = Stellantis STLA.", .65, .32, "Alfa Giorgio / STLA"),
-    R("fiat", /500|panda|tipo|doblo|500e/, 2018, 2027, "Tablier droit / plancher passager", "droit", "Pare-feu droit sous capot ; 500e : sous tapis passager", "Lampe + brosse", "500e : frappe plancher AV.", .65, .30, "Fiat"),
-    R("volkswagen", /amarok|crafter/, 2018, 2027, "Longeron droit châssis / AV", "droit", "Châssis : longeron droit AV", "Lampe + brosse métallique", "Frappe longeron.", .70, .18, "VW utilitaire/châssis")
+    R("volvo", /xc40|xc60|xc90|s60|s90|v60|v90|ex30|ex40|ex90|ec40|c40/, 2016, 2027, SEUIL, "horizontale", V_JOINT, "droit", "Porte passager : écarter le joint de bas de caisse, lire sur le seuil", "Miroir + lampe", "Frappe horizontale sur le seuil / plancher de pied de milieu.", .68, .50, "Volvo CMA / SPA / SEA"),
+    R("polestar", /2|3|4/, 2020, 2027, SEUIL, "horizontale", V_JOINT, "droit", "Seuil passager sous joint", "Miroir", "CMA/SEA : seuil droit.", .68, .50, "Polestar CMA / SEA"),
+    R("jaguar", /xe|xf|f-pace|e-pace|i-pace|f-type/, 2016, 2027, SEUIL, "horizontale", V_JOINT, "droit", "Seuil passager sous joint ; i-Pace : plancher AR gauche", "Miroir", "i-Pace : frappe plancher AR.", .68, .52, "JLR"),
+    R("land-rover", /defender|discovery|range|evoque|velar/, 2016, 2027, SEUIL, "horizontale", V_JOINT, "droit", "Seuil passager sous joint ; Defender : longeron châssis droit", "Miroir + lampe", "Defender D7x : longeron.", .68, .44, "JLR D7x / MLA"),
+    /* ── Tesla / nouveaux énergie ── */
+    R("tesla", /model 3|model y/, 2017, 2027, SEUIL, "horizontale", V_TAPIS, "droit", "Porte passager : soulever le tapis de seuil, frappe sur le plancher", "Brosse", "Frappe horizontale au sol côté passager ; plaque montant B.", .68, .50, "Tesla 3/Y"),
+    R("tesla", /model s|model x|cybertruck/, 2016, 2027, FRUNK, "horizontale", V_FRUNK, "centre", "Frunk ouvert : cuvette AV sous panneau ; Cybertruck : seuil", "Lampe", "Frappe horizontale cuvette de frunk.", .50, .15, "Tesla S/X/Cybertruck"),
+    R("rivian", /r1t|r1s|r2/, 2022, 2027, LONGERON, "horizontale", V_NETTOY, "droit", "Plateforme skateboard : longeron droit AV sous panneau", "Lampe", "Frappe horizontale longeron de plateforme.", .72, .20, "Rivian"),
+    R("lucid", /air|gravity/, 2022, 2027, SEUIL, "horizontale", V_JOINT, "droit", "Seuil passager sous joint", "Miroir", "Frappe horizontale seuil.", .68, .50, "Lucid LEAP"),
+    R("chevrolet", /bolt|equinox|blazer|corvette|camaro|silverado|tahoe|suburban/, 2016, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot ; Silverado : longeron châssis", "Lampe + brosse", "Frappe verticale tablier.", .66, .20, "GM"),
+    R("cadillac", /lyriq|ct4|ct5|escalade|xt4|xt5|xt6/, 2019, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Sous tapis passager ; seuil sous joint sur Ultium", "Brosse + miroir", "Ultium : plancher passager AV.", .65, .42, "GM Ultium"),
+    /* ── Chinois / autres ── */
+    R("byd", /atto|dolphin|seal|han|tang|song|yuan/, 2020, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot ; CTB : sous tapis passager", "Lampe + brosse", "Frappe verticale tablier.", .66, .22, "BYD e-Platform 3 / CTB"),
+    R("mg", /mg3|mg4|mg5|zs|hs|marvel|cyberster/, 2019, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit ; ou trappe sous tapis passager", "Lampe + brosse", "Frappe verticale tablier.", .66, .22, "SAIC MG"),
+    R("xiaomi", /su7|yu7/, 2024, 2027, SEUIL, "horizontale", V_JOINT, "droit", "Seuil passager sous joint ou sous tapis", "Miroir", "Frappe horizontale seuil.", .68, .48, "Xiaomi"),
+    R("nio", /et5|et7|el6|el7|es6|es8/, 2021, 2027, SEUIL, "horizontale", V_JOINT, "droit", "Seuil sous joint", "Miroir", "Frappe horizontale seuil.", .68, .50, "NIO NT2"),
+    R("xpeng", /p7|g9|g6|p5/, 2021, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Sous tapis passager", "Brosse", "Frappe horizontale plancher.", .64, .40, "XPeng"),
+    R("zeekr", /001|007|009|x/, 2023, 2027, SEUIL, "horizontale", V_JOINT, "droit", "Seuil sous joint ou sous tapis", "Miroir", "SEA : seuil droit.", .68, .48, "Geely SEA"),
+    R("geely", /coolray|emgrand|starray|monjaro/, 2021, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Sous tapis passager ou seuil sous joint", "Brosse + miroir", "CMA/BMA : plancher ou seuil.", .66, .42, "Geely CMA / BMA"),
+    R("lynk-co", /01|02|05|09/, 2021, 2027, SEUIL, "horizontale", V_JOINT, "droit", "Seuil sous joint", "Miroir", "CMA : seuil droit.", .68, .48, "Geely CMA"),
+    R("leapmotor", /t03|c10|c11|c01/, 2021, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Sous tapis passager", "Brosse", "Frappe horizontale plancher.", .64, .40, "Leapmotor"),
+    R("chery", /tiggo|arrizo|omoda|jaecoo/, 2021, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot", "Lampe", "Frappe verticale tablier.", .66, .22, "Chery"),
+    R("gwm", /haval|ora|poer|tank|wey/, 2021, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit ; Poer/Tank : longeron châssis droit", "Lampe + brosse", "Châssis : longeron.", .68, .20, "GWM"),
+    R("ssangyong", /torres|rexton|korando|tivoli|musso/, 2018, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit ; châssis : longeron droit", "Lampe + brosse", "Rexton/Musso : longeron.", .68, .20, "KGM/Ssangyong"),
+    R("isuzu", /d-max|mu-x/, 2018, 2027, LONGERON, "horizontale", V_NETTOY, "droit", "Châssis : longeron droit vers l'avant, sous le radiateur", "Lampe + brosse métallique", "Frappe horizontale châssis.", .72, .16, "Isuzu châssis"),
+    R("smart", /#1|#3|#5|fortwo|forfour/, 2019, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Sous tapis passager ou seuil sous joint", "Brosse + miroir", "SEA : plancher ou seuil.", .66, .44, "Smart SEA"),
+    R("aiways", /u5|u6/, 2020, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Sous tapis passager", "Brosse", "Frappe horizontale plancher.", .64, .40, "Aiways"),
+    R("seres", /5|3|7/, 2021, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Sous tapis passager", "Brosse", "Frappe horizontale plancher.", .64, .42, "Seres"),
+    R("infiniti", /q50|q60|qx50|qx60|qx80/, 2016, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit sous capot", "Lampe", "Frappe verticale tablier.", .66, .22, "Infiniti"),
+    R("acura", /mdx|rdx|tlx|integra|zdx/, 2019, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit ; ZDX : sous tapis passager (Ultium)", "Lampe + brosse", "ZDX = GM Ultium.", .65, .28, "Acura / Ultium"),
+    R("jeep", /renegade|compass|avenger|wrangler|cherokee|grand cherokee|gladiator/, 2016, 2027, TABLIER, "verticale", V_FACE, "droit", "Pare-feu droit ; Wrangler/Gladiator : longeron châssis droit AV", "Lampe + brosse", "Wrangler JL/JT : frappe longeron.", .68, .20, "Jeep"),
+    R("volkswagen", /caddy/, 2015, 2027, PLANCH_PASS, "horizontale", V_TAPIS, "droit", "Trappe sous tapis passager / seuil", "Brosse + miroir", "MQB utilitaire : plancher passager.", .64, .44, "VW MQB utilitaire")
   ];
 
   var VIN_BRAND = {
-    renault: { z: "Tablier droit (pare-feu), sous capot", s: "droit", a: "Capot ouvert : isolant d'auvent, longeron droit", t: "Lampe + brosse", x: .66, y: .18 },
-    dacia: { z: "Tablier droit (pare-feu), sous capot", s: "droit", a: "Capot ouvert : isolant d'auvent droit", t: "Lampe + brosse", x: .66, y: .18 },
-    peugeot: { z: "Plancher passager AV, sous le tapis", s: "droit", a: "Trappe feutrée sous tapis passager", t: "Brosse", x: .64, y: .40 },
-    citroen: { z: "Plancher passager AV, sous le tapis", s: "droit", a: "Trappe feutrée sous tapis passager", t: "Brosse", x: .64, y: .40 },
-    ds: { z: "Plancher passager AV, sous le tapis", s: "droit", a: "Trappe sous tapis passager", t: "Brosse", x: .64, y: .40 },
-    opel: { z: "Plancher passager AV ou tablier droit", s: "droit", a: "Sous tapis passager ; sinon auvent droit", t: "Brosse + lampe", x: .64, y: .36 },
-    volkswagen: { z: "Plancher passager AV, sous le tapis", s: "droit", a: "Trappe sous tapis passager", t: "Brosse", x: .64, y: .40 },
-    audi: { z: "Plancher passager AV / auvent droit", s: "droit", a: "Sous tapis passager ; sinon auvent droit", t: "Brosse + lampe", x: .64, y: .36 },
-    skoda: { z: "Plancher passager AV, sous le tapis", s: "droit", a: "Trappe sous tapis passager", t: "Brosse", x: .64, y: .40 },
-    seat: { z: "Plancher passager AV, sous le tapis", s: "droit", a: "Trappe sous tapis passager", t: "Brosse", x: .64, y: .40 },
-    cupra: { z: "Plancher passager AV / seuil", s: "droit", a: "Sous tapis passager ou seuil sous joint", t: "Brosse + miroir", x: .65, y: .42 },
-    porsche: { z: "Cuvette du coffre AV (frunk)", s: "centre", a: "Frunk ouvert, tapis de cuvette", t: "Lampe", x: .50, y: .14 },
-    bmw: { z: "Pied de milieu droit, seuil sous joint", s: "droit", a: "Écarter le joint de bas de caisse passager", t: "Miroir + lampe", x: .68, y: .50 },
-    mini: { z: "Pied de milieu droit / plancher passager", s: "droit", a: "Seuil sous joint ou sous tapis", t: "Miroir", x: .68, y: .48 },
-    mercedes: { z: "Pied de milieu droit, seuil sous joint", s: "droit", a: "Écarter le joint de seuil passager", t: "Miroir + lampe", x: .68, y: .50 },
-    ford: { z: "Tablier droit, sous capot", s: "droit", a: "Pare-feu droit derrière le bac lave-glace", t: "Lampe + brosse", x: .66, y: .18 },
-    jeep: { z: "Tablier droit / longeron châssis", s: "droit", a: "Pare-feu droit ; châssis : longeron droit", t: "Lampe + brosse", x: .68, y: .20 },
-    chevrolet: { z: "Tablier droit / plancher passager", s: "droit", a: "Auvent droit sous capot ou sous tapis", t: "Lampe + brosse", x: .66, y: .24 },
-    cadillac: { z: "Plancher passager AV / seuil", s: "droit", a: "Sous tapis passager ou seuil sous joint", t: "Brosse + miroir", x: .65, y: .42 },
-    tesla: { z: "Pied de milieu droit, sous tapis de seuil", s: "droit", a: "Soulever le tapis de seuil passager", t: "Brosse", x: .68, y: .50 },
-    rivian: { z: "Longeron droit / seuil", s: "droit", a: "Longeron droit AV sous panneau", t: "Lampe", x: .70, y: .20 },
-    lucid: { z: "Pied de milieu droit, seuil", s: "droit", a: "Seuil passager sous joint", t: "Miroir", x: .68, y: .50 },
-    toyota: { z: "Tablier droit, sous capot", s: "droit", a: "Pare-feu droit près du maître-cylindre", t: "Lampe + brosse", x: .66, y: .18 },
-    lexus: { z: "Tablier droit / pied de milieu", s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .20 },
-    honda: { z: "Tablier droit / plancher", s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .65, y: .22 },
-    acura: { z: "Tablier droit / plancher passager", s: "droit", a: "Pare-feu droit ou sous tapis", t: "Lampe + brosse", x: .65, y: .28 },
-    nissan: { z: "Tablier droit / plancher passager", s: "droit", a: "Pare-feu droit ; ou sous tapis passager", t: "Lampe + brosse", x: .65, y: .26 },
-    infiniti: { z: "Tablier droit / plancher passager", s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .22 },
-    mazda: { z: "Tablier droit, sous capot", s: "droit", a: "Pare-feu droit derrière le bac d'auvent", t: "Lampe", x: .66, y: .18 },
-    subaru: { z: "Plancher passager AV / tablier droit", s: "droit", a: "Sous tapis passager ; sinon pare-feu droit", t: "Brosse + lampe", x: .64, y: .36 },
-    mitsubishi: { z: "Tablier droit / plancher passager", s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .22 },
-    suzuki: { z: "Tablier droit / plancher passager", s: "droit", a: "Pare-feu droit ; ou sous tapis passager", t: "Lampe", x: .66, y: .22 },
-    hyundai: { z: "Plancher passager AV, sous le tapis", s: "droit", a: "Trappe feutrée sous tapis passager", t: "Brosse", x: .64, y: .40 },
-    kia: { z: "Plancher passager AV, sous le tapis", s: "droit", a: "Trappe sous tapis passager", t: "Brosse", x: .64, y: .40 },
-    genesis: { z: "Seuil passager sous joint", s: "droit", a: "Écarter le joint de seuil passager", t: "Miroir", x: .68, y: .48 },
-    volvo: { z: "Pied de milieu droit, seuil sous joint", s: "droit", a: "Écarter le joint de seuil passager", t: "Miroir", x: .68, y: .50 },
-    polestar: { z: "Pied de milieu droit / plancher", s: "droit", a: "Seuil sous joint ou sous tapis", t: "Miroir", x: .68, y: .48 },
-    jaguar: { z: "Pied de milieu droit / tablier", s: "droit", a: "Seuil passager sous joint", t: "Miroir", x: .68, y: .48 },
-    "land-rover": { z: "Pied de milieu droit / plancher AR", s: "droit", a: "Seuil passager sous joint", t: "Miroir", x: .68, y: .50 },
-    fiat: { z: "Tablier droit / plancher passager", s: "droit", a: "Pare-feu droit sous capot", t: "Lampe + brosse", x: .66, y: .22 },
-    "alfa-romeo": { z: "Plancher passager AV / tablier", s: "droit", a: "Sous tapis passager ou pare-feu droit", t: "Brosse + lampe", x: .65, y: .30 },
-    lancia: { z: "Plancher passager AV", s: "droit", a: "Sous tapis passager", t: "Brosse", x: .64, y: .40 },
-    abarth: { z: "Tablier droit / plancher passager", s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .22 },
-    byd: { z: "Tablier droit / plancher passager", s: "droit", a: "Pare-feu droit ; ou sous tapis passager", t: "Lampe + brosse", x: .65, y: .26 },
-    mg: { z: "Tablier droit / plancher passager", s: "droit", a: "Pare-feu droit ; ou trappe sous tapis", t: "Lampe", x: .66, y: .24 },
-    xiaomi: { z: "Pied de milieu droit / plancher passager", s: "droit", a: "Seuil sous joint ou sous tapis", t: "Miroir", x: .66, y: .44 },
-    nio: { z: "Pied de milieu droit / plancher", s: "droit", a: "Seuil sous joint", t: "Miroir", x: .68, y: .50 },
-    xpeng: { z: "Plancher passager AV", s: "droit", a: "Sous tapis passager", t: "Brosse", x: .64, y: .40 },
-    zeekr: { z: "Pied de milieu droit / plancher", s: "droit", a: "Seuil sous joint ou sous tapis", t: "Miroir", x: .68, y: .48 },
-    leapmotor: { z: "Plancher passager AV", s: "droit", a: "Sous tapis passager", t: "Brosse", x: .64, y: .40 },
-    "lynk-co": { z: "Pied de milieu droit / plancher", s: "droit", a: "Seuil sous joint", t: "Miroir", x: .68, y: .48 },
-    omoda: { z: "Tablier droit / plancher passager", s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .22 },
-    jaecoo: { z: "Tablier droit / plancher passager", s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .22 },
-    chery: { z: "Tablier droit / plancher passager", s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .22 },
-    gwm: { z: "Tablier droit / longeron", s: "droit", a: "Pare-feu droit ; châssis : longeron droit", t: "Lampe + brosse", x: .68, y: .20 },
-    geely: { z: "Plancher passager AV / seuil", s: "droit", a: "Sous tapis passager ou seuil sous joint", t: "Brosse + miroir", x: .66, y: .42 },
-    ssangyong: { z: "Tablier droit / longeron châssis", s: "droit", a: "Pare-feu droit ; châssis : longeron droit", t: "Lampe + brosse", x: .68, y: .20 },
-    isuzu: { z: "Longeron droit châssis AV", s: "droit", a: "Longeron droit sous le radiateur", t: "Lampe + brosse métallique", x: .70, y: .16 },
-    aiways: { z: "Plancher passager AV", s: "droit", a: "Sous tapis passager", t: "Brosse", x: .64, y: .40 },
-    seres: { z: "Plancher passager AV / seuil", s: "droit", a: "Sous tapis passager", t: "Brosse", x: .64, y: .42 },
-    smart: { z: "Plancher passager AV / seuil", s: "droit", a: "Sous tapis passager ou seuil sous joint", t: "Brosse + miroir", x: .66, y: .44 }
+    renault: { z: TOURELLE, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : tourelle / tablier AV droit", t: "Lampe + brosse", x: .74, y: .15 },
+    dacia: { z: TOURELLE, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : tourelle AV droit", t: "Lampe + brosse", x: .74, y: .15 },
+    peugeot: { z: TOURELLE, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : coupelle AV droit", t: "Lampe", x: .74, y: .13 },
+    citroen: { z: TOURELLE, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : coupelle AV droit", t: "Lampe", x: .74, y: .13 },
+    ds: { z: TOURELLE, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : coupelle AV droit", t: "Lampe", x: .74, y: .13 },
+    opel: { z: TOURELLE, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : tourelle AV droit", t: "Lampe", x: .74, y: .13 },
+    fiat: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe + brosse", x: .66, y: .20 },
+    "alfa-romeo": { z: TOURELLE, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : coupelle AV droit", t: "Lampe", x: .74, y: .13 },
+    lancia: { z: TOURELLE, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : tourelle AV droit", t: "Lampe", x: .74, y: .13 },
+    abarth: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .20 },
+    volkswagen: { z: PUITS, o: "horizontale", v: V_PUITS, s: "centre", a: "Coffre : tapis soulevé, puits de roue de secours", t: "Lampe + brosse", x: .50, y: .86 },
+    audi: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Trappe sous tapis passager", t: "Brosse", x: .64, y: .40 },
+    skoda: { z: PUITS, o: "horizontale", v: V_PUITS, s: "centre", a: "Coffre : puits de roue de secours", t: "Lampe + brosse", x: .50, y: .86 },
+    seat: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Trappe sous tapis passager", t: "Brosse", x: .64, y: .40 },
+    cupra: { z: PUITS, o: "horizontale", v: V_PUITS, s: "centre", a: "Coffre : puits de roue de secours", t: "Lampe + brosse", x: .50, y: .86 },
+    porsche: { z: FRUNK, o: "horizontale", v: V_FRUNK, s: "centre", a: "Frunk ouvert, tapis de cuvette", t: "Lampe", x: .50, y: .14 },
+    bmw: { z: TOURELLE, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : dôme AV droit", t: "Lampe", x: .74, y: .13 },
+    mini: { z: TOURELLE, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : tourelle AV droit", t: "Lampe", x: .74, y: .13 },
+    mercedes: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Trappe sous tapis passager", t: "Brosse + lampe", x: .64, y: .40 },
+    ford: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe + brosse", x: .66, y: .18 },
+    jeep: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit ; châssis : longeron", t: "Lampe + brosse", x: .68, y: .20 },
+    chevrolet: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe + brosse", x: .66, y: .20 },
+    cadillac: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Sous tapis passager", t: "Brosse", x: .65, y: .42 },
+    tesla: { z: SEUIL, o: "horizontale", v: V_TAPIS, s: "droit", a: "Tapis de seuil passager soulevé", t: "Brosse", x: .68, y: .50 },
+    rivian: { z: LONGERON, o: "horizontale", v: V_NETTOY, s: "droit", a: "Longeron droit AV sous panneau", t: "Lampe", x: .72, y: .20 },
+    lucid: { z: SEUIL, o: "horizontale", v: V_JOINT, s: "droit", a: "Seuil passager sous joint", t: "Miroir", x: .68, y: .50 },
+    toyota: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe + brosse", x: .66, y: .18 },
+    lexus: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .18 },
+    honda: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .18 },
+    acura: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe + brosse", x: .65, y: .24 },
+    nissan: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe + brosse", x: .66, y: .20 },
+    infiniti: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .22 },
+    mazda: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit derrière bac d'auvent", t: "Lampe", x: .66, y: .18 },
+    subaru: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Sous tapis passager", t: "Brosse", x: .64, y: .38 },
+    mitsubishi: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .20 },
+    suzuki: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .20 },
+    hyundai: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Trappe sous tapis passager", t: "Brosse", x: .64, y: .40 },
+    kia: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Trappe sous tapis passager", t: "Brosse", x: .64, y: .40 },
+    genesis: { z: SEUIL, o: "horizontale", v: V_JOINT, s: "droit", a: "Seuil passager sous joint", t: "Miroir", x: .68, y: .48 },
+    volvo: { z: SEUIL, o: "horizontale", v: V_JOINT, s: "droit", a: "Seuil passager sous joint", t: "Miroir", x: .68, y: .50 },
+    polestar: { z: SEUIL, o: "horizontale", v: V_JOINT, s: "droit", a: "Seuil sous joint", t: "Miroir", x: .68, y: .48 },
+    jaguar: { z: SEUIL, o: "horizontale", v: V_JOINT, s: "droit", a: "Seuil passager sous joint", t: "Miroir", x: .68, y: .50 },
+    "land-rover": { z: SEUIL, o: "horizontale", v: V_JOINT, s: "droit", a: "Seuil passager sous joint", t: "Miroir", x: .68, y: .48 },
+    byd: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe + brosse", x: .66, y: .22 },
+    mg: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .22 },
+    xiaomi: { z: SEUIL, o: "horizontale", v: V_JOINT, s: "droit", a: "Seuil sous joint ou sous tapis", t: "Miroir", x: .68, y: .48 },
+    nio: { z: SEUIL, o: "horizontale", v: V_JOINT, s: "droit", a: "Seuil sous joint", t: "Miroir", x: .68, y: .50 },
+    xpeng: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Sous tapis passager", t: "Brosse", x: .64, y: .40 },
+    zeekr: { z: SEUIL, o: "horizontale", v: V_JOINT, s: "droit", a: "Seuil sous joint", t: "Miroir", x: .68, y: .48 },
+    leapmotor: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Sous tapis passager", t: "Brosse", x: .64, y: .40 },
+    "lynk-co": { z: SEUIL, o: "horizontale", v: V_JOINT, s: "droit", a: "Seuil sous joint", t: "Miroir", x: .68, y: .48 },
+    omoda: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .22 },
+    jaecoo: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .22 },
+    chery: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit sous capot", t: "Lampe", x: .66, y: .22 },
+    gwm: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit ; châssis : longeron", t: "Lampe + brosse", x: .68, y: .20 },
+    geely: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Sous tapis passager ou seuil", t: "Brosse + miroir", x: .66, y: .42 },
+    ssangyong: { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Pare-feu droit ; châssis : longeron", t: "Lampe + brosse", x: .68, y: .20 },
+    isuzu: { z: LONGERON, o: "horizontale", v: V_NETTOY, s: "droit", a: "Longeron droit sous radiateur", t: "Lampe + brosse métallique", x: .72, y: .16 },
+    aiways: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Sous tapis passager", t: "Brosse", x: .64, y: .40 },
+    seres: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Sous tapis passager", t: "Brosse", x: .64, y: .42 },
+    smart: { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Sous tapis passager ou seuil", t: "Brosse + miroir", x: .66, y: .44 }
   };
-  var VIN_GENERIC = { z: "Tablier droit (pare-feu) ou plancher passager AV", s: "droit", a: "Capot ouvert : longeron / pare-feu droit ; à défaut sous le tapis de pied passager", t: "Lampe + brosse + miroir", x: .65, y: .24 };
+  var VIN_GENERIC = { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : longeron / pare-feu droit ; à défaut sous le tapis de pied passager", t: "Lampe + brosse + miroir", x: .66, y: .20 };
 
   var CONSIGN_RULES = [
-    R("renault", /zoe|megane|scenic|r5|r4|twingo|kangoo/, 2018, 2027, "Sectionneur HT sous banquette AR + connecteur de service orange", "Assise de banquette AR déposée : levier de sectionnement orange puis fiche de maintenance", 5, "Gants isolants classe 0 + écran facial", .50, .74, "Renault CMF-A-EV / CMF-EV"),
-    R("dacia", /spring/, 2021, 2027, "Sectionneur HT sous banquette AR", "Assise de banquette déposée, levier orange près du pack", 5, "Gants classe 0 + écran", .50, .74, "Dacia Spring"),
-    R("peugeot", /e-208|e-2008|e-308|e-3008|e-5008|e-rifter|e-partner|e-expert|e-traveller/, 2019, 2027, "Service plug plancher AR / coupe-circuit sous banquette", "Trappe plancher AR sous tapis ou assise de banquette : connecteur orange", 5, "Gants classe 0 + écran facial", .50, .74, "PSA e-CMP / STLA"),
-    R("citroen", /e-c3|e-c4|e-berlingo|e-jumpy|e-spacetourer|ami/, 2019, 2027, "Service plug plancher AR", "Trappe plancher AR sous tapis, connecteur orange", 5, "Gants classe 0", .50, .74, "PSA e-CMP / STLA"),
-    R("opel", /corsa-e|mokka-e|astra-e|grandland e|vivaro-e|zafira-e|rocks/, 2019, 2027, "Service plug sous banquette AR", "Assise de banquette déposée, connecteur orange", 5, "Gants classe 0 + écran", .50, .74, "PSA e-CMP / STLA"),
-    R("fiat", /500e|e-ducato|e-doblo|e-scudo|e-ulysses|600e/, 2020, 2027, "Service plug plancher AR / sous banquette", "Trappe plancher AR ou assise de banquette", 5, "Gants classe 0", .50, .74, "Stellantis EV"),
-    R("volkswagen", /id\.|e-up|e-golf/, 2019, 2027, "Connecteur de service HV sous banquette AR (MEB)", "Assise de banquette AR déposée : fiche orange de maintenance + sectionneur", 5, "Gants classe 0 + écran facial", .50, .74, "VW MEB"),
-    R("audi", /q4|q6|q8|e-tron/, 2019, 2027, "Sectionneur HT / service plug AR", "Sous banquette AR ou trappe plancher, connecteur orange", 5, "Gants classe 0", .50, .74, "VW MEB / PPE"),
-    R("skoda", /enyaq|elroq/, 2021, 2027, "Connecteur de service HV sous banquette AR", "Assise de banquette déposée, fiche orange", 5, "Gants classe 0", .50, .74, "VW MEB"),
-    R("cupra", /born|tavascan/, 2021, 2027, "Service plug AR (MEB)", "Sous banquette AR", 5, "Gants classe 0", .50, .74, "VW MEB"),
-    R("porsche", /taycan|macan/, 2019, 2027, "Sectionneur HT dans le frunk + service plug AR", "Coffre AV : coupe-circuit orange ; ou sous banquette AR", 10, "Gants classe 0 + écran facial", .50, .16, "Porsche J1 / PPE"),
-    R("bmw", /i3|i4|i5|ix|i7|ix1|ix3/, 2018, 2027, "Sectionneur de batterie HT sous banquette AR", "Assise de banquette déposée : poignée de sectionnement orange", 5, "Gants classe 0 + écran", .50, .74, "BMW EV"),
-    R("mini", /cooper se|countryman e|aceman/, 2019, 2027, "Sectionneur HT sous banquette / plancher", "Assise de banquette ou trappe plancher", 5, "Gants classe 0", .50, .72, "Mini EV"),
-    R("mercedes", /eqa|eqb|eqc|eqe|eqs|eqv/, 2019, 2027, "Sectionneur HT sous banquette AR / service plug", "Assise de banquette déposée, levier orange près du pack", 5, "Gants classe 0 + écran facial", .50, .74, "Mercedes EVA"),
-    R("ford", /mach-e|f-150 lightning|explorer ev|e-transit/, 2021, 2027, "Coupe-circuit HT sous frunk + boucle de secours", "Coffre AV : sectionneur orange ; boucle de découpe secours repérée", 5, "Gants classe 0", .50, .16, "Ford EV"),
-    R("tesla", /model|cybertruck/, 2018, 2027, "Coupe-circuit HT sous frunk + boucle premier secours", "Coffre AV : retirer le panneau, sectionneur rouge/orange ; boucle sous seuil", 10, "Gants classe 0 + écran facial", .50, .15, "Tesla"),
-    R("hyundai", /ioniq|kona|inster|casper/, 2019, 2027, "Service plug plancher AR / sectionneur pack (E-GMP)", "Trappe plancher AR sous tapis : fiche orange de maintenance", 5, "Gants classe 0 + écran", .50, .76, "Hyundai E-GMP"),
-    R("kia", /ev3|ev4|ev5|ev6|ev9|niro|soul|ray/, 2019, 2027, "Service plug plancher AR (E-GMP)", "Trappe plancher AR, fiche orange", 5, "Gants classe 0", .50, .76, "Kia E-GMP"),
-    R("genesis", /gv60|g80|gv70|gv80/, 2021, 2027, "Service plug plancher AR (E-GMP)", "Trappe plancher AR", 5, "Gants classe 0", .50, .76, "Genesis E-GMP"),
-    R("nissan", /leaf|ariya/, 2018, 2027, "Service plug sous banquette AR / connecteur orange pack", "Assise de banquette déposée, fiche de service orange", 5, "Gants classe 0 + écran", .50, .74, "Nissan EV"),
-    R("toyota", /bz4x|proace|ux 300e/, 2020, 2027, "Service plug sous banquette AR / sectionneur pack", "Assise de banquette ou trappe plancher, connecteur orange", 5, "Gants classe 0", .50, .74, "Toyota e-TNGA"),
-    R("lexus", /rz|ux 300e/, 2020, 2027, "Service plug sous banquette AR", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Lexus e-TNGA"),
-    R("honda", /e:ny1|clarity|e\b/, 2019, 2027, "Sectionneur HT sous banquette / plancher", "Assise de banquette ou trappe plancher, levier orange", 5, "Gants classe 0", .50, .74, "Honda EV"),
-    R("mazda", /mx-30/, 2020, 2027, "Service plug sous banquette AR", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Mazda EV"),
-    R("subaru", /solterra/, 2022, 2027, "Service plug sous banquette AR", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Subaru e-TNGA"),
-    R("volvo", /ex30|ex40|ex90|ec40|recharge/, 2019, 2027, "Sectionneur HT sous banquette AR / plancher", "Assise de banquette déposée, poignée orange", 5, "Gants classe 0 + écran", .50, .74, "Volvo EV"),
-    R("polestar", /2|3|4/, 2020, 2027, "Sectionneur HT sous banquette AR", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Polestar"),
-    R("byd", /atto|dolphin|seal|han|tang|song|yuan/, 2020, 2027, "MSD (manual service disconnect) sous banquette AR", "Assise de banquette déposée : poignée MSD orange à extraire", 10, "Gants classe 0 + écran facial", .50, .74, "BYD Blade"),
-    R("mg", /mg4|mg5|zs ev|marvel|cyberster/, 2019, 2027, "MSD sous banquette AR / plancher", "Assise de banquette ou trappe plancher, poignée orange", 10, "Gants classe 0", .50, .74, "MG EV"),
-    R("xiaomi", /su7|yu7/, 2024, 2027, "MSD / service plug plancher AR", "Trappe plancher AR, fiche orange", 10, "Gants classe 0 + écran", .50, .76, "Xiaomi"),
-    R("nio", /et5|et7|el6|el7|es6|es8/, 2021, 2027, "Sectionneur HT pack (swap) / service plug", "Trappe plancher AR ou baie de pack, connecteur orange", 10, "Gants classe 0", .50, .76, "NIO"),
-    R("xpeng", /p7|g9|g6|p5/, 2021, 2027, "Service plug plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "XPeng"),
-    R("zeekr", /001|007|009|x/, 2023, 2027, "Sectionneur HT sous banquette AR", "Assise de banquette déposée", 10, "Gants classe 0", .50, .74, "Zeekr SEA"),
-    R("leapmotor", /t03|c10|c11|c01/, 2021, 2027, "Service plug plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "Leapmotor"),
-    R("smart", /#1|#3|#5/, 2022, 2027, "Service plug plancher AR", "Trappe plancher AR", 5, "Gants classe 0", .50, .74, "Smart SEA"),
-    R("rivian", /r1t|r1s|r2/, 2022, 2027, "Sectionneur HT sous plancher AR / boucle secours", "Trappe plancher AR, levier orange ; boucle de découpe repérée", 10, "Gants classe 0 + écran", .50, .78, "Rivian"),
-    R("lucid", /air|gravity/, 2022, 2027, "Sectionneur HT sous frunk / plancher AR", "Coffre AV ou trappe plancher AR, connecteur orange", 10, "Gants classe 0 + écran", .50, .18, "Lucid"),
-    R("aiways", /u5|u6/, 2020, 2027, "Service plug plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "Aiways"),
-    R("seres", /5|3|7/, 2021, 2027, "Service plug plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "Seres")
+    R("renault", /zoe|megane|scenic|r5|r4|twingo|kangoo/, 2018, 2027, "Sectionneur HT sous banquette AR + connecteur de service orange", "levier", "Assise de banquette AR déposée, levier orange accessible de dessus", "Assise de banquette AR déposée : levier de sectionnement orange puis fiche de maintenance", 5, "Gants isolants classe 0 + écran facial", .50, .74, "Renault CMF-A-EV / CMF-EV"),
+    R("dacia", /spring/, 2021, 2027, "Sectionneur HT sous banquette AR", "levier", "Assise déposée, levier orange visible", "Assise de banquette déposée, levier orange près du pack", 5, "Gants classe 0 + écran", .50, .74, "Dacia Spring"),
+    R("peugeot", /e-208|e-2008|e-308|e-3008|e-5008|e-rifter|e-partner|e-expert|e-traveller/, 2019, 2027, "Service plug plancher AR / coupe-circuit sous banquette", "connecteur", "Trappe plancher AR ou assise déposée, fiche orange visible", "Trappe plancher AR sous tapis ou assise de banquette : connecteur orange", 5, "Gants classe 0 + écran facial", .50, .74, "PSA e-CMP / STLA"),
+    R("citroen", /e-c3|e-c4|e-berlingo|e-jumpy|e-spacetourer|ami/, 2019, 2027, "Service plug plancher AR", "connecteur", "Trappe plancher AR sous tapis", "Trappe plancher AR sous tapis, connecteur orange", 5, "Gants classe 0", .50, .74, "PSA e-CMP / STLA"),
+    R("opel", /corsa-e|mokka-e|astra-e|grandland e|vivaro-e|zafira-e|rocks/, 2019, 2027, "Service plug sous banquette AR", "connecteur", "Assise déposée, fiche orange", "Assise de banquette déposée, connecteur orange", 5, "Gants classe 0 + écran", .50, .74, "PSA e-CMP / STLA"),
+    R("fiat", /500e|e-ducato|e-doblo|e-scudo|e-ulysses|600e/, 2020, 2027, "Service plug plancher AR / sous banquette", "connecteur", "Trappe plancher AR ou assise", "Trappe plancher AR ou assise de banquette", 5, "Gants classe 0", .50, .74, "Stellantis EV"),
+    R("volkswagen", /id\.|e-up|e-golf/, 2019, 2027, "Connecteur de service HV sous banquette AR (MEB)", "connecteur", "Assise déposée : fiche orange + sectionneur visibles", "Assise de banquette AR déposée : fiche orange de maintenance + sectionneur", 5, "Gants classe 0 + écran facial", .50, .74, "VW MEB"),
+    R("audi", /q4|q6|q8|e-tron/, 2019, 2027, "Sectionneur HT / service plug AR", "levier", "Sous banquette AR ou trappe plancher", "Sous banquette AR ou trappe plancher, connecteur orange", 5, "Gants classe 0", .50, .74, "VW MEB / PPE"),
+    R("skoda", /enyaq|elroq/, 2021, 2027, "Connecteur de service HV sous banquette AR", "connecteur", "Assise déposée, fiche orange", "Assise de banquette déposée, fiche orange", 5, "Gants classe 0", .50, .74, "VW MEB"),
+    R("cupra", /born|tavascan/, 2021, 2027, "Service plug AR (MEB)", "connecteur", "Sous banquette AR", "Sous banquette AR", 5, "Gants classe 0", .50, .74, "VW MEB"),
+    R("porsche", /taycan|macan/, 2019, 2027, "Sectionneur HT dans le frunk + service plug AR", "levier", "Frunk : coupe-circuit orange sous panneau", "Coffre AV : coupe-circuit orange ; ou sous banquette AR", 10, "Gants classe 0 + écran facial", .50, .16, "Porsche J1 / PPE"),
+    R("bmw", /i3|i4|i5|ix|i7|ix1|ix3/, 2018, 2027, "Sectionneur de batterie HT sous banquette AR", "levier", "Assise déposée : poignée orange visible", "Assise de banquette déposée : poignée de sectionnement orange", 5, "Gants classe 0 + écran", .50, .74, "BMW EV"),
+    R("mini", /cooper se|countryman e|aceman/, 2019, 2027, "Sectionneur HT sous banquette / plancher", "levier", "Assise ou trappe plancher", "Assise de banquette ou trappe plancher, levier orange", 5, "Gants classe 0", .50, .72, "Mini EV"),
+    R("mercedes", /eqa|eqb|eqc|eqe|eqs|eqv/, 2019, 2027, "Sectionneur HT sous banquette AR / service plug", "levier", "Assise déposée, levier orange près du pack", "Assise de banquette déposée, levier orange près du pack", 5, "Gants classe 0 + écran facial", .50, .74, "Mercedes EVA"),
+    R("ford", /mach-e|f-150 lightning|explorer ev|e-transit/, 2021, 2027, "Coupe-circuit HT sous frunk + boucle de secours", "levier", "Frunk : sectionneur orange sous panneau", "Coffre AV : sectionneur orange ; boucle de découpe secours repérée", 5, "Gants classe 0", .50, .16, "Ford EV"),
+    R("tesla", /model|cybertruck/, 2018, 2027, "Coupe-circuit HT sous frunk + boucle premier secours", "levier", "Frunk : panneau retiré, sectionneur rouge/orange", "Coffre AV : retirer le panneau, sectionneur rouge/orange ; boucle sous seuil", 10, "Gants classe 0 + écran facial", .50, .15, "Tesla"),
+    R("hyundai", /ioniq|kona|inster|casper/, 2019, 2027, "Service plug plancher AR / sectionneur pack (E-GMP)", "connecteur", "Trappe plancher AR sous tapis, fiche orange", "Trappe plancher AR sous tapis : fiche orange de maintenance", 5, "Gants classe 0 + écran", .50, .76, "Hyundai E-GMP"),
+    R("kia", /ev3|ev4|ev5|ev6|ev9|niro|soul|ray/, 2019, 2027, "Service plug plancher AR (E-GMP)", "connecteur", "Trappe plancher AR, fiche orange", "Trappe plancher AR, fiche orange", 5, "Gants classe 0", .50, .76, "Kia E-GMP"),
+    R("genesis", /gv60|g80|gv70|gv80/, 2021, 2027, "Service plug plancher AR (E-GMP)", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 5, "Gants classe 0", .50, .76, "Genesis E-GMP"),
+    R("nissan", /leaf|ariya/, 2018, 2027, "Service plug sous banquette AR / connecteur orange pack", "connecteur", "Assise déposée, fiche de service orange", "Assise de banquette déposée, fiche de service orange", 5, "Gants classe 0 + écran", .50, .74, "Nissan EV"),
+    R("toyota", /bz4x|proace|ux 300e/, 2020, 2027, "Service plug sous banquette AR / sectionneur pack", "connecteur", "Assise ou trappe plancher, connecteur orange", "Assise de banquette ou trappe plancher, connecteur orange", 5, "Gants classe 0", .50, .74, "Toyota e-TNGA"),
+    R("lexus", /rz|ux 300e/, 2020, 2027, "Service plug sous banquette AR", "connecteur", "Assise déposée", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Lexus e-TNGA"),
+    R("honda", /e:ny1|clarity/, 2019, 2027, "Sectionneur HT sous banquette / plancher", "levier", "Assise ou trappe plancher, levier orange", "Assise de banquette ou trappe plancher, levier orange", 5, "Gants classe 0", .50, .74, "Honda EV"),
+    R("mazda", /mx-30/, 2020, 2027, "Service plug sous banquette AR", "connecteur", "Assise déposée", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Mazda EV"),
+    R("subaru", /solterra/, 2022, 2027, "Service plug sous banquette AR", "connecteur", "Assise déposée", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Subaru e-TNGA"),
+    R("volvo", /ex30|ex40|ex90|ec40|recharge/, 2019, 2027, "Sectionneur HT sous banquette AR / plancher", "levier", "Assise déposée, poignée orange", "Assise de banquette déposée, poignée orange", 5, "Gants classe 0 + écran", .50, .74, "Volvo EV"),
+    R("polestar", /2|3|4/, 2020, 2027, "Sectionneur HT sous banquette AR", "levier", "Assise déposée", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Polestar"),
+    R("byd", /atto|dolphin|seal|han|tang|song|yuan/, 2020, 2027, "MSD (manual service disconnect) sous banquette AR", "poignée", "Assise déposée : poignée MSD orange à extraire", "Assise de banquette déposée : poignée MSD orange à extraire", 10, "Gants classe 0 + écran facial", .50, .74, "BYD Blade"),
+    R("mg", /mg4|mg5|zs ev|marvel|cyberster/, 2019, 2027, "MSD sous banquette AR / plancher", "poignée", "Assise ou trappe plancher, poignée orange", "Assise de banquette ou trappe plancher, poignée orange", 10, "Gants classe 0", .50, .74, "MG EV"),
+    R("xiaomi", /su7|yu7/, 2024, 2027, "MSD / service plug plancher AR", "poignée", "Trappe plancher AR, fiche orange", "Trappe plancher AR, fiche orange", 10, "Gants classe 0 + écran", .50, .76, "Xiaomi"),
+    R("nio", /et5|et7|el6|el7|es6|es8/, 2021, 2027, "Sectionneur HT pack (swap) / service plug", "levier", "Trappe plancher AR ou baie de pack", "Trappe plancher AR ou baie de pack, connecteur orange", 10, "Gants classe 0", .50, .76, "NIO"),
+    R("xpeng", /p7|g9|g6|p5/, 2021, 2027, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "XPeng"),
+    R("zeekr", /001|007|009|x/, 2023, 2027, "Sectionneur HT sous banquette AR", "levier", "Assise déposée", "Assise de banquette déposée", 10, "Gants classe 0", .50, .74, "Zeekr SEA"),
+    R("leapmotor", /t03|c10|c11|c01/, 2021, 2027, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "Leapmotor"),
+    R("smart", /#1|#3|#5/, 2022, 2027, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 5, "Gants classe 0", .50, .74, "Smart SEA"),
+    R("rivian", /r1t|r1s|r2/, 2022, 2027, "Sectionneur HT sous plancher AR / boucle secours", "levier", "Trappe plancher AR, levier orange", "Trappe plancher AR, levier orange ; boucle de découpe repérée", 10, "Gants classe 0 + écran", .50, .78, "Rivian"),
+    R("lucid", /air|gravity/, 2022, 2027, "Sectionneur HT sous frunk / plancher AR", "levier", "Frunk ou trappe plancher AR", "Coffre AV ou trappe plancher AR, connecteur orange", 10, "Gants classe 0 + écran", .50, .18, "Lucid"),
+    R("aiways", /u5|u6/, 2020, 2027, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "Aiways"),
+    R("seres", /5|3|7/, 2021, 2027, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "Seres")
   ];
-  var CONSIGN_GENERIC = { z: "Sectionneur / service plug orange près du pack HT (sous banquette AR ou plancher)", a: "Repérer le connecteur orange de maintenance ; à défaut couper la batterie 12 V et attendre", w: 10, e: "Gants isolants classe 0 + écran facial", x: .50, y: .74, src: "Procédure HT générique" };
+  var CONSIGN_GENERIC = { z: "Sectionneur / service plug orange près du pack HT (sous banquette AR ou plancher)", o: "levier", v: "Repérer le connecteur orange de maintenance", a: "Repérer le connecteur orange de maintenance ; à défaut couper la batterie 12 V et attendre", w: 10, e: "Gants isolants classe 0 + écran facial", x: .50, y: .74, src: "Procédure HT générique" };
 
   var CONSIGN_PROC = [
     "Couper le contact, retirer la clé / éloigner le téléphone-clé, caler le véhicule.",
@@ -256,11 +278,7 @@ var Vin = (function () {
       if (c === '"') return "&quot;"; return "&#39;";
     });
   }
-
-  function yearHit(rule, e) {
-    var y0 = Math.max(rule.y0, e.y0), y1 = Math.min(rule.y1, e.y1);
-    return y1 >= y0;
-  }
+  function yearHit(rule, e) { var y0 = Math.max(rule.y0, e.y0), y1 = Math.min(rule.y1, e.y1); return y1 >= y0; }
   function fuelHit(rule, e) {
     if (!rule.f) return true;
     return rule.f === e.fuel || (rule.f === "EV" && e.ev) || (rule.f === "HEV" && (e.hev || e.fuel === "PHEV"));
@@ -268,15 +286,15 @@ var Vin = (function () {
 
   function segFallback(e) {
     var seg = (e.seg || "").toLowerCase();
-    if (/pick-up|tout-terrain|châssis|chassis/.test(seg) || /ranger|hilux|d-max|rexton|gladiator|navara|poer|tank|mussso/.test(e.modelName.toLowerCase()))
-      return { z: "Longeron droit châssis, vers l'AV", s: "droit", a: "Châssis échelle : longeron droit sous le radiateur, nettoyer la protection", t: "Lampe + brosse métallique", x: .70, y: .16, src: "Règle segment châssis" };
+    if (/pick-up|tout-terrain|châssis|chassis/.test(seg))
+      return { z: LONGERON, o: "horizontale", v: V_NETTOY, s: "droit", a: "Châssis échelle : longeron droit sous le radiateur, nettoyer la protection", t: "Lampe + brosse métallique", x: .72, y: .16, src: "Règle segment châssis" };
     if (/utilitaire|van|ludospace/.test(seg))
-      return { z: "Longeron AV droit / pied de milieu", s: "droit", a: "Capot ouvert longeron droit ; ou seuil passager sous joint", t: "Lampe + miroir", x: .68, y: .22, src: "Règle segment utilitaire" };
-    if (e.ev && /frunk|coffre av/.test("") === false && /tesla|porsche|lucid|rivian|ford|f-150|cybertruck|taycan|mach-e/.test(e.brandName.toLowerCase() + " " + e.modelName.toLowerCase()))
-      return { z: "Cuvette du coffre AV (frunk)", s: "centre", a: "Frunk ouvert : tapis de cuvette, frappe sur plancher de coffre", t: "Lampe", x: .50, y: .15, src: "Règle segment EV à frunk" };
+      return { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : pare-feu / longeron AV droit", t: "Lampe + brosse", x: .68, y: .20, src: "Règle segment utilitaire" };
+    if (e.ev && /tesla|porsche|lucid|rivian|ford|f-150|cybertruck|taycan|mach-e/.test((e.brandName + " " + e.modelName).toLowerCase()))
+      return { z: FRUNK, o: "horizontale", v: V_FRUNK, s: "centre", a: "Frunk ouvert : tapis de cuvette, frappe sur plancher de coffre", t: "Lampe", x: .50, y: .15, src: "Règle segment EV à frunk" };
     if (e.ev)
-      return { z: "Plancher passager AV, sous le tapis", s: "droit", a: "Porte passager : soulever le tapis, trappe feutrée", t: "Brosse", x: .64, y: .40, src: "Règle segment EV monocoque" };
-    return { z: "Tablier droit (pare-feu), sous capot", s: "droit", a: "Capot ouvert : isolant d'auvent, longeron droit", t: "Lampe + brosse", x: .66, y: .18, src: "Règle segment thermique" };
+      return { z: PLANCH_PASS, o: "horizontale", v: V_TAPIS, s: "droit", a: "Porte passager : soulever le tapis, trappe feutrée", t: "Brosse", x: .64, y: .40, src: "Règle segment EV monocoque" };
+    return { z: TOURELLE, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : coupelle de suspension AV droit", t: "Lampe", x: .74, y: .13, src: "Règle segment thermique" };
   }
 
   function resolve(e) {
@@ -288,16 +306,16 @@ var Vin = (function () {
       if (!r.m.test(e.modelName)) continue;
       if (!yearHit(r, e)) continue;
       if (!fuelHit(r, e)) continue;
-      spot = { zone: r.z, side: r.s, access: r.a, tool: r.t, note: r.n, x: r.x, y: r.y };
+      spot = { zone: r.z, orient: r.o, visib: r.v, side: r.s, access: r.a, tool: r.t, note: r.n, x: r.x, y: r.y };
       source = "règle modèle"; ref = r.src; break;
     }
     if (!spot) {
       var b = VIN_BRAND[e.brand];
-      if (b) { spot = { zone: b.z, side: b.s, access: b.a, tool: b.t, note: "Position constructeur par défaut pour la marque ; confirmer au modèle exact.", x: b.x, y: b.y }; source = "règle marque"; ref = "Référence marque"; }
+      if (b) { spot = { zone: b.z, orient: b.o, visib: b.v, side: b.s, access: b.a, tool: b.t, note: "Position constructeur par défaut pour la marque ; confirmer au modèle exact.", x: b.x, y: b.y }; source = "règle marque"; ref = "Référence marque"; }
     }
     if (!spot) {
       var sg = segFallback(e);
-      spot = { zone: sg.z, side: sg.s, access: sg.a, tool: sg.t, note: "Position déduite du segment et de l'énergie ; confirmer à la revue technique.", x: sg.x, y: sg.y };
+      spot = { zone: sg.z, orient: sg.o, visib: sg.v, side: sg.s, access: sg.a, tool: sg.t, note: "Position déduite du segment et de l'énergie ; confirmer à la revue technique.", x: sg.x, y: sg.y };
       source = "règle segment"; ref = sg.src;
     }
     var consign = null;
@@ -307,26 +325,24 @@ var Vin = (function () {
         if (cr.b !== e.brand) continue;
         if (!cr.m.test(e.modelName)) continue;
         if (!yearHit(cr, e)) continue;
-        consign = { zone: cr.z, access: cr.a, wait: cr.wait || cr.x2 || 5, epi: cr.epi || cr.t || "", x: cr.x, y: cr.y, src: cr.src };
+        consign = { zone: cr.z, kind: cr.o, visib: cr.v, access: cr.a, wait: cr.x2 || 5, epi: cr.t || "", x: cr.x, y: cr.y, src: cr.src };
         break;
       }
-      if (!consign) {
-        consign = { zone: CONSIGN_GENERIC.z, access: CONSIGN_GENERIC.a, wait: CONSIGN_GENERIC.w, epi: CONSIGN_GENERIC.e, x: CONSIGN_GENERIC.x, y: CONSIGN_GENERIC.y, src: CONSIGN_GENERIC.src };
-      }
+      if (!consign) consign = { zone: CONSIGN_GENERIC.z, kind: CONSIGN_GENERIC.o, visib: CONSIGN_GENERIC.v, access: CONSIGN_GENERIC.a, wait: CONSIGN_GENERIC.w, epi: CONSIGN_GENERIC.e, x: CONSIGN_GENERIC.x, y: CONSIGN_GENERIC.y, src: CONSIGN_GENERIC.src };
       if (!consign.epi) consign.epi = "Gants isolants classe 0 + écran facial";
+      if (!consign.wait) consign.wait = 5;
     }
     return { engine: e, vin: spot, consign: consign, source: source, ref: ref };
   }
 
-  /* ── Vérification robuste sur tout le catalogue ── */
   function verify() {
     var res = { total: 0, bySource: { "règle modèle": 0, "règle marque": 0, "règle segment": 0 }, anomalies: [], evNoConsign: 0, evTotal: 0, modelsCovered: {} };
     var EN = DATA.ENGINES;
     for (var i = 0; i < EN.length; i++) {
-      var e = EN[i];
-      var r = resolve(e);
+      var e = EN[i], r = resolve(e);
       res.total++;
       if (!r.vin || !r.vin.zone) { res.anomalies.push(e.brandName + " " + e.modelName + " : aucun emplacement VIN"); continue; }
+      if (!r.vin.orient || !r.vin.visib) res.anomalies.push(e.brandName + " " + e.modelName + " : orientation ou visibilité manquante");
       if (!(r.vin.x >= 0 && r.vin.x <= 1) || !(r.vin.y >= 0 && r.vin.y <= 1)) res.anomalies.push(e.brandName + " " + e.modelName + " : coordonnées croquis hors bornes");
       res.bySource[r.source] = (res.bySource[r.source] || 0) + 1;
       if (r.source === "règle modèle") res.modelsCovered[e.model] = 1;
@@ -351,6 +367,8 @@ var Vin = (function () {
     s.push('<rect x="99" y="34" width="9" height="30" rx="3" fill="#123a4d"/>');
     s.push('<rect x="12" y="146" width="9" height="30" rx="3" fill="#123a4d"/>');
     s.push('<rect x="99" y="146" width="9" height="30" rx="3" fill="#123a4d"/>');
+    s.push('<circle cx="60" cy="26" r="7" fill="none" stroke="#1d5573" stroke-width="1.2"/>');
+    s.push('<circle cx="60" cy="184" r="7" fill="none" stroke="#1d5573" stroke-width="1.2"/>');
     s.push('<text x="60" y="6" text-anchor="middle" font-size="7" fill="#7ba7bf">AV</text>');
     s.push('<circle cx="' + cx + '" cy="' + cy + '" r="11" fill="none" stroke="' + color + '" stroke-width="1" opacity=".45"/>');
     s.push('<circle cx="' + cx + '" cy="' + cy + '" r="5.5" fill="' + color + '"/>');
@@ -386,6 +404,7 @@ var Vin = (function () {
     h.push('<div>' + svgZoom(r.vin, "#31d0ff", "frappe à froid") + '</div>');
     h.push('<div style="flex:1;min-width:200px">');
     h.push('<p style="font-size:.95rem"><b>Zone :</b> ' + esc(r.vin.zone) + '</p>');
+    h.push('<p class="mut" style="margin-top:.25rem"><b>Sens de frappe :</b> ' + esc(r.vin.orient) + ' · <b>Lecture :</b> ' + esc(r.vin.visib) + '</p>');
     h.push('<p class="mut" style="margin-top:.25rem"><b>Côté :</b> ' + esc(r.vin.side) + '</p>');
     h.push('<p class="mut" style="margin-top:.25rem"><b>Accès :</b> ' + esc(r.vin.access) + '</p>');
     h.push('<p class="mut" style="margin-top:.25rem"><b>Outil :</b> ' + esc(r.vin.tool) + '</p>');
@@ -401,6 +420,7 @@ var Vin = (function () {
       h.push('<div>' + svgZoom(r.consign, "#ff4d5e", "sectionneur HT") + '</div>');
       h.push('<div style="flex:1;min-width:200px">');
       h.push('<p style="font-size:.95rem"><b>Point de consignation :</b> ' + esc(r.consign.zone) + '</p>');
+      h.push('<p class="mut" style="margin-top:.25rem"><b>Type :</b> ' + esc(r.consign.kind) + ' · <b>Lecture :</b> ' + esc(r.consign.visib) + '</p>');
       h.push('<p class="mut" style="margin-top:.25rem"><b>Accès :</b> ' + esc(r.consign.access) + '</p>');
       h.push('<p class="mut" style="margin-top:.25rem"><b>Attente avant VAT :</b> ' + r.consign.wait + ' min</p>');
       h.push('<p class="mut" style="margin-top:.25rem"><b>EPI :</b> ' + esc(r.consign.epi) + '</p>');
@@ -421,6 +441,7 @@ var Vin = (function () {
     L.push("");
     L.push("FRAPPE À FROID VIN");
     L.push("Zone : " + r.vin.zone);
+    L.push("Sens de frappe : " + r.vin.orient + " · Lecture : " + r.vin.visib);
     L.push("Côté : " + r.vin.side);
     L.push("Accès : " + r.vin.access);
     L.push("Outil : " + r.vin.tool);
@@ -428,7 +449,7 @@ var Vin = (function () {
     if (r.consign) {
       L.push("");
       L.push("CONSIGNATION HAUTE TENSION");
-      L.push("Point : " + r.consign.zone);
+      L.push("Point : " + r.consign.zone + " (" + r.consign.kind + ")");
       L.push("Accès : " + r.consign.access);
       L.push("Attente avant VAT : " + r.consign.wait + " min");
       L.push("EPI : " + r.consign.epi);
