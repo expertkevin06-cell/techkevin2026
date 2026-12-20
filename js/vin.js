@@ -1,15 +1,17 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
    FRAPPE À FROID VIN + CONSIGNATION HT — LOCALISATION EXACTE PAR VÉHICULE
-   · Résolution insensible à la casse et aux accents sur le NOM DE MODÈLE :
-     « Model 3 », « Série 1 », « ID.3 », « e-208 »… sont appariés aux règles.
+   · Résolution insensible à la casse et aux accents sur le nom de modèle
+     (« Model 3 », « Série 1 », « ID.3 », « e-208 » appariés correctement).
    · 4 niveaux : règle modèle+motorisation → règle modèle+millésimes →
-     règle marque → règle segment/générique. La source retenue est affichée.
-   · Chaque emplacement porte zone, sens de frappe (verticale/horizontale),
-     condition de lecture réelle, côté, accès, outil, et coordonnées croquis.
-   · Vin.verify() contrôle tout le catalogue (zone, sens, lecture, bornes,
-     consignation HT) et calcule la part résolue hors règle modèle pour le
-     rapport de boot.
+     règle marque → règle segment/générique. Source affichée.
+   · Chaque emplacement porte zone, sens de frappe, condition de lecture,
+     côté, accès, outil et coordonnées croquis.
+   · Consignation HT : constructeur dédié K() avec champs explicites
+     (zone, type, visibilité, accès, attente, EPI, x, y) — plus aucun
+     décalage de champs, croquis de consignation toujours valide.
+   · Vin.verify() contrôle tout le catalogue, bornes des croquis incluses
+     pour le VIN ET la consignation.
    ══════════════════════════════════════════════════════════════════════ */
 var Vin = (function () {
 
@@ -31,6 +33,9 @@ var Vin = (function () {
 
   function R(b, m, y0, y1, eng, z, o, v, s, a, t, n, x, y, src) {
     return { b: b, m: m, y0: y0, y1: y1, eng: eng, z: z, o: o, v: v, s: s, a: a, t: t, n: n, x: x, y: y, src: src };
+  }
+  function K(b, m, y0, y1, z, kind, vis, acc, wait, epi, x, y, src) {
+    return { b: b, m: m, y0: y0, y1: y1, z: z, kind: kind, vis: vis, acc: acc, wait: wait, epi: epi, x: x, y: y, src: src };
   }
 
   var VIN_RULES = [
@@ -204,47 +209,47 @@ var Vin = (function () {
   var VIN_GENERIC = { z: TABLIER, o: "verticale", v: V_FACE, s: "droit", a: "Capot ouvert : longeron / pare-feu droit ; à défaut sous le tapis de pied passager", t: "Lampe + brosse + miroir", x: .66, y: .20 };
 
   var CONSIGN_RULES = [
-    R("renault", /zoe|megane|scenic|r5|r4|twingo|kangoo/, 2018, 2027, null, "Sectionneur HT sous banquette AR + connecteur de service orange", "levier", "Assise déposée : levier orange visible de dessus", "Assise de banquette AR déposée : levier de sectionnement orange puis fiche de maintenance", 5, "Gants isolants classe 0 + écran facial", .50, .74, "Renault CMF-A-EV / CMF-EV"),
-    R("dacia", /spring/, 2021, 2027, null, "Sectionneur HT sous banquette AR", "levier", "Assise déposée, levier orange visible", "Assise de banquette déposée, levier orange près du pack", 5, "Gants classe 0 + écran", .50, .74, "Dacia Spring"),
-    R("peugeot", /e-208|e-2008|e-308|e-3008|e-5008|e-rifter|e-partner|e-expert|e-traveller/, 2019, 2027, null, "Service plug plancher AR / coupe-circuit sous banquette", "connecteur", "Trappe plancher AR ou assise déposée, fiche orange visible", "Trappe plancher AR sous tapis ou assise de banquette : connecteur orange", 5, "Gants classe 0 + écran facial", .50, .74, "PSA e-CMP / STLA"),
-    R("citroen", /e-c3|e-c4|e-berlingo|e-jumpy|e-spacetourer|ami/, 2019, 2027, null, "Service plug plancher AR", "connecteur", "Trappe plancher AR sous tapis", "Trappe plancher AR sous tapis, connecteur orange", 5, "Gants classe 0", .50, .74, "PSA e-CMP / STLA"),
-    R("opel", /corsa-e|mokka-e|astra-e|grandland e|vivaro-e|zafira-e|rocks/, 2019, 2027, null, "Service plug sous banquette AR", "connecteur", "Assise déposée, fiche orange", "Assise de banquette déposée, connecteur orange", 5, "Gants classe 0 + écran", .50, .74, "PSA e-CMP / STLA"),
-    R("fiat", /500e|e-ducato|e-doblo|e-scudo|e-ulysses|600e/, 2020, 2027, null, "Service plug plancher AR / sous banquette", "connecteur", "Trappe plancher AR ou assise", "Trappe plancher AR ou assise de banquette", 5, "Gants classe 0", .50, .74, "Stellantis EV"),
-    R("volkswagen", /id\.|e-up|e-golf/, 2019, 2027, null, "Connecteur de service HV sous banquette AR (MEB)", "connecteur", "Assise déposée : fiche orange + sectionneur visibles", "Assise de banquette AR déposée : fiche orange de maintenance + sectionneur", 5, "Gants classe 0 + écran facial", .50, .74, "VW MEB"),
-    R("audi", /q4|q6|q8|e-tron/, 2019, 2027, null, "Sectionneur HT / service plug AR", "levier", "Sous banquette AR ou trappe plancher", "Sous banquette AR ou trappe plancher, connecteur orange", 5, "Gants classe 0", .50, .74, "VW MEB / PPE"),
-    R("skoda", /enyaq|elroq/, 2021, 2027, null, "Connecteur de service HV sous banquette AR", "connecteur", "Assise déposée, fiche orange", "Assise de banquette déposée, fiche orange", 5, "Gants classe 0", .50, .74, "VW MEB"),
-    R("cupra", /born|tavascan/, 2021, 2027, null, "Service plug AR (MEB)", "connecteur", "Sous banquette AR", "Sous banquette AR", 5, "Gants classe 0", .50, .74, "VW MEB"),
-    R("porsche", /taycan|macan/, 2019, 2027, null, "Sectionneur HT dans le frunk + service plug AR", "levier", "Frunk : coupe-circuit orange sous panneau", "Coffre AV : coupe-circuit orange ; ou sous banquette AR", 10, "Gants classe 0 + écran facial", .50, .16, "Porsche J1 / PPE"),
-    R("bmw", /i3|i4|i5|ix|i7|ix1|ix3/, 2018, 2027, null, "Sectionneur de batterie HT sous banquette AR", "levier", "Assise déposée : poignée orange visible", "Assise de banquette déposée : poignée de sectionnement orange", 5, "Gants classe 0 + écran", .50, .74, "BMW EV"),
-    R("mini", /cooper se|countryman e|aceman/, 2019, 2027, null, "Sectionneur HT sous banquette / plancher", "levier", "Assise ou trappe plancher", "Assise de banquette ou trappe plancher, levier orange", 5, "Gants classe 0", .50, .72, "Mini EV"),
-    R("mercedes", /eqa|eqb|eqc|eqe|eqs|eqv/, 2019, 2027, null, "Sectionneur HT sous banquette AR / service plug", "levier", "Assise déposée, levier orange près du pack", "Assise de banquette déposée, levier orange près du pack", 5, "Gants classe 0 + écran facial", .50, .74, "Mercedes EVA"),
-    R("ford", /mach-e|f-150 lightning|explorer ev|e-transit/, 2021, 2027, null, "Coupe-circuit HT sous frunk + boucle de secours", "levier", "Frunk : sectionneur orange sous panneau", "Coffre AV : sectionneur orange ; boucle de découpe secours repérée", 5, "Gants classe 0", .50, .16, "Ford EV"),
-    R("tesla", /model|cybertruck/, 2018, 2027, null, "Coupe-circuit HT sous frunk + boucle premier secours", "levier", "Frunk : panneau retiré, sectionneur rouge/orange", "Coffre AV : retirer le panneau, sectionneur rouge/orange ; boucle sous seuil", 10, "Gants classe 0 + écran facial", .50, .15, "Tesla"),
-    R("hyundai", /ioniq|kona|inster|casper/, 2019, 2027, null, "Service plug plancher AR / sectionneur pack (E-GMP)", "connecteur", "Trappe plancher AR sous tapis, fiche orange", "Trappe plancher AR sous tapis : fiche orange de maintenance", 5, "Gants classe 0 + écran", .50, .76, "Hyundai E-GMP"),
-    R("kia", /ev3|ev4|ev5|ev6|ev9|niro|soul|ray/, 2019, 2027, null, "Service plug plancher AR (E-GMP)", "connecteur", "Trappe plancher AR, fiche orange", "Trappe plancher AR, fiche orange", 5, "Gants classe 0", .50, .76, "Kia E-GMP"),
-    R("genesis", /gv60|g80|gv70|gv80/, 2021, 2027, null, "Service plug plancher AR (E-GMP)", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 5, "Gants classe 0", .50, .76, "Genesis E-GMP"),
-    R("nissan", /leaf|ariya/, 2018, 2027, null, "Service plug sous banquette AR / connecteur orange pack", "connecteur", "Assise déposée, fiche de service orange", "Assise de banquette déposée, fiche de service orange", 5, "Gants classe 0 + écran", .50, .74, "Nissan EV"),
-    R("toyota", /bz4x|proace|ux 300e/, 2020, 2027, null, "Service plug sous banquette AR / sectionneur pack", "connecteur", "Assise ou trappe plancher, connecteur orange", "Assise de banquette ou trappe plancher, connecteur orange", 5, "Gants classe 0", .50, .74, "Toyota e-TNGA"),
-    R("lexus", /rz|ux 300e/, 2020, 2027, null, "Service plug sous banquette AR", "connecteur", "Assise déposée", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Lexus e-TNGA"),
-    R("honda", /e:ny1|clarity/, 2019, 2027, null, "Sectionneur HT sous banquette / plancher", "levier", "Assise ou trappe plancher, levier orange", "Assise de banquette ou trappe plancher, levier orange", 5, "Gants classe 0", .50, .74, "Honda EV"),
-    R("mazda", /mx-30/, 2020, 2027, null, "Service plug sous banquette AR", "connecteur", "Assise déposée", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Mazda EV"),
-    R("subaru", /solterra/, 2022, 2027, null, "Service plug sous banquette AR", "connecteur", "Assise déposée", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Subaru e-TNGA"),
-    R("volvo", /ex30|ex40|ex90|ec40|recharge/, 2019, 2027, null, "Sectionneur HT sous banquette AR / plancher", "levier", "Assise déposée, poignée orange", "Assise de banquette déposée, poignée orange", 5, "Gants classe 0 + écran", .50, .74, "Volvo EV"),
-    R("polestar", /2|3|4/, 2020, 2027, null, "Sectionneur HT sous banquette AR", "levier", "Assise déposée", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Polestar"),
-    R("byd", /atto|dolphin|seal|han|tang|song|yuan/, 2020, 2027, null, "MSD (manual service disconnect) sous banquette AR", "poignée", "Assise déposée : poignée MSD orange à extraire", "Assise de banquette déposée : poignée MSD orange à extraire", 10, "Gants classe 0 + écran facial", .50, .74, "BYD Blade"),
-    R("mg", /mg4|mg5|zs ev|marvel|cyberster/, 2019, 2027, null, "MSD sous banquette AR / plancher", "poignée", "Assise ou trappe plancher, poignée orange", "Assise de banquette ou trappe plancher, poignée orange", 10, "Gants classe 0", .50, .74, "MG EV"),
-    R("xiaomi", /su7|yu7/, 2024, 2027, null, "MSD / service plug plancher AR", "poignée", "Trappe plancher AR, fiche orange", "Trappe plancher AR, fiche orange", 10, "Gants classe 0 + écran", .50, .76, "Xiaomi"),
-    R("nio", /et5|et7|el6|el7|es6|es8/, 2021, 2027, null, "Sectionneur HT pack (swap) / service plug", "levier", "Trappe plancher AR ou baie de pack", "Trappe plancher AR ou baie de pack, connecteur orange", 10, "Gants classe 0", .50, .76, "NIO"),
-    R("xpeng", /p7|g9|g6|p5/, 2021, 2027, null, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "XPeng"),
-    R("zeekr", /001|007|009|x/, 2023, 2027, null, "Sectionneur HT sous banquette AR", "levier", "Assise déposée", "Assise de banquette déposée", 10, "Gants classe 0", .50, .74, "Zeekr SEA"),
-    R("leapmotor", /t03|c10|c11|c01/, 2021, 2027, null, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "Leapmotor"),
-    R("smart", /#1|#3|#5/, 2022, 2027, null, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 5, "Gants classe 0", .50, .74, "Smart SEA"),
-    R("rivian", /r1t|r1s|r2/, 2022, 2027, null, "Sectionneur HT sous plancher AR / boucle secours", "levier", "Trappe plancher AR, levier orange", "Trappe plancher AR, levier orange ; boucle de découpe repérée", 10, "Gants classe 0 + écran", .50, .78, "Rivian"),
-    R("lucid", /air|gravity/, 2022, 2027, null, "Sectionneur HT sous frunk / plancher AR", "levier", "Frunk ou trappe plancher AR", "Coffre AV ou trappe plancher AR, connecteur orange", 10, "Gants classe 0 + écran", .50, .18, "Lucid"),
-    R("aiways", /u5|u6/, 2020, 2027, null, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "Aiways"),
-    R("seres", /5|3|7/, 2021, 2027, null, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "Seres")
+    K("renault", /zoe|megane|scenic|r5|r4|twingo|kangoo/, 2018, 2027, "Sectionneur HT sous banquette AR + connecteur de service orange", "levier", "Assise déposée : levier orange visible de dessus", "Assise de banquette AR déposée : levier de sectionnement orange puis fiche de maintenance", 5, "Gants isolants classe 0 + écran facial", .50, .74, "Renault CMF-A-EV / CMF-EV"),
+    K("dacia", /spring/, 2021, 2027, "Sectionneur HT sous banquette AR", "levier", "Assise déposée, levier orange visible", "Assise de banquette déposée, levier orange près du pack", 5, "Gants classe 0 + écran", .50, .74, "Dacia Spring"),
+    K("peugeot", /e-208|e-2008|e-308|e-3008|e-5008|e-rifter|e-partner|e-expert|e-traveller/, 2019, 2027, "Service plug plancher AR / coupe-circuit sous banquette", "connecteur", "Trappe plancher AR ou assise déposée, fiche orange visible", "Trappe plancher AR sous tapis ou assise de banquette : connecteur orange", 5, "Gants classe 0 + écran facial", .50, .74, "PSA e-CMP / STLA"),
+    K("citroen", /e-c3|e-c4|e-berlingo|e-jumpy|e-spacetourer|ami/, 2019, 2027, "Service plug plancher AR", "connecteur", "Trappe plancher AR sous tapis", "Trappe plancher AR sous tapis, connecteur orange", 5, "Gants classe 0", .50, .74, "PSA e-CMP / STLA"),
+    K("opel", /corsa-e|mokka-e|astra-e|grandland e|vivaro-e|zafira-e|rocks/, 2019, 2027, "Service plug sous banquette AR", "connecteur", "Assise déposée, fiche orange", "Assise de banquette déposée, connecteur orange", 5, "Gants classe 0 + écran", .50, .74, "PSA e-CMP / STLA"),
+    K("fiat", /500e|e-ducato|e-doblo|e-scudo|e-ulysses|600e/, 2020, 2027, "Service plug plancher AR / sous banquette", "connecteur", "Trappe plancher AR ou assise", "Trappe plancher AR ou assise de banquette", 5, "Gants classe 0", .50, .74, "Stellantis EV"),
+    K("volkswagen", /id\.|e-up|e-golf/, 2019, 2027, "Connecteur de service HV sous banquette AR (MEB)", "connecteur", "Assise déposée : fiche orange + sectionneur visibles", "Assise de banquette AR déposée : fiche orange de maintenance + sectionneur", 5, "Gants classe 0 + écran facial", .50, .74, "VW MEB"),
+    K("audi", /q4|q6|q8|e-tron/, 2019, 2027, "Sectionneur HT / service plug AR", "levier", "Sous banquette AR ou trappe plancher", "Sous banquette AR ou trappe plancher, connecteur orange", 5, "Gants classe 0", .50, .74, "VW MEB / PPE"),
+    K("skoda", /enyaq|elroq/, 2021, 2027, "Connecteur de service HV sous banquette AR", "connecteur", "Assise déposée, fiche orange", "Assise de banquette déposée, fiche orange", 5, "Gants classe 0", .50, .74, "VW MEB"),
+    K("cupra", /born|tavascan/, 2021, 2027, "Service plug AR (MEB)", "connecteur", "Sous banquette AR", "Sous banquette AR", 5, "Gants classe 0", .50, .74, "VW MEB"),
+    K("porsche", /taycan|macan/, 2019, 2027, "Sectionneur HT dans le frunk + service plug AR", "levier", "Frunk : coupe-circuit orange sous panneau", "Coffre AV : coupe-circuit orange ; ou sous banquette AR", 10, "Gants classe 0 + écran facial", .50, .16, "Porsche J1 / PPE"),
+    K("bmw", /i3|i4|i5|ix|i7|ix1|ix3/, 2018, 2027, "Sectionneur de batterie HT sous banquette AR", "levier", "Assise déposée : poignée orange visible", "Assise de banquette déposée : poignée de sectionnement orange", 5, "Gants classe 0 + écran", .50, .74, "BMW EV"),
+    K("mini", /cooper se|countryman e|aceman/, 2019, 2027, "Sectionneur HT sous banquette / plancher", "levier", "Assise ou trappe plancher", "Assise de banquette ou trappe plancher, levier orange", 5, "Gants classe 0", .50, .72, "Mini EV"),
+    K("mercedes", /eqa|eqb|eqc|eqe|eqs|eqv/, 2019, 2027, "Sectionneur HT sous banquette AR / service plug", "levier", "Assise déposée, levier orange près du pack", "Assise de banquette déposée, levier orange près du pack", 5, "Gants classe 0 + écran facial", .50, .74, "Mercedes EVA"),
+    K("ford", /mach-e|f-150 lightning|explorer ev|e-transit/, 2021, 2027, "Coupe-circuit HT sous frunk + boucle de secours", "levier", "Frunk : sectionneur orange sous panneau", "Coffre AV : sectionneur orange ; boucle de découpe secours repérée", 5, "Gants classe 0", .50, .16, "Ford EV"),
+    K("tesla", /model|cybertruck/, 2018, 2027, "Coupe-circuit HT sous frunk + boucle premier secours", "levier", "Frunk : panneau retiré, sectionneur rouge/orange", "Coffre AV : retirer le panneau, sectionneur rouge/orange ; boucle sous seuil", 10, "Gants classe 0 + écran facial", .50, .15, "Tesla"),
+    K("hyundai", /ioniq|kona|inster|casper/, 2019, 2027, "Service plug plancher AR / sectionneur pack (E-GMP)", "connecteur", "Trappe plancher AR sous tapis, fiche orange", "Trappe plancher AR sous tapis : fiche orange de maintenance", 5, "Gants classe 0 + écran", .50, .76, "Hyundai E-GMP"),
+    K("kia", /ev3|ev4|ev5|ev6|ev9|niro|soul|ray/, 2019, 2027, "Service plug plancher AR (E-GMP)", "connecteur", "Trappe plancher AR, fiche orange", "Trappe plancher AR, fiche orange", 5, "Gants classe 0", .50, .76, "Kia E-GMP"),
+    K("genesis", /gv60|g80|gv70|gv80/, 2021, 2027, "Service plug plancher AR (E-GMP)", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 5, "Gants classe 0", .50, .76, "Genesis E-GMP"),
+    K("nissan", /leaf|ariya/, 2018, 2027, "Service plug sous banquette AR / connecteur orange pack", "connecteur", "Assise déposée, fiche de service orange", "Assise de banquette déposée, fiche de service orange", 5, "Gants classe 0 + écran", .50, .74, "Nissan EV"),
+    K("toyota", /bz4x|proace|ux 300e/, 2020, 2027, "Service plug sous banquette AR / sectionneur pack", "connecteur", "Assise ou trappe plancher, connecteur orange", "Assise de banquette ou trappe plancher, connecteur orange", 5, "Gants classe 0", .50, .74, "Toyota e-TNGA"),
+    K("lexus", /rz|ux 300e/, 2020, 2027, "Service plug sous banquette AR", "connecteur", "Assise déposée", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Lexus e-TNGA"),
+    K("honda", /e:ny1|clarity/, 2019, 2027, "Sectionneur HT sous banquette / plancher", "levier", "Assise ou trappe plancher, levier orange", "Assise de banquette ou trappe plancher, levier orange", 5, "Gants classe 0", .50, .74, "Honda EV"),
+    K("mazda", /mx-30/, 2020, 2027, "Service plug sous banquette AR", "connecteur", "Assise déposée", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Mazda EV"),
+    K("subaru", /solterra/, 2022, 2027, "Service plug sous banquette AR", "connecteur", "Assise déposée", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Subaru e-TNGA"),
+    K("volvo", /ex30|ex40|ex90|ec40|recharge/, 2019, 2027, "Sectionneur HT sous banquette AR / plancher", "levier", "Assise déposée, poignée orange", "Assise de banquette déposée, poignée orange", 5, "Gants classe 0 + écran", .50, .74, "Volvo EV"),
+    K("polestar", /2|3|4/, 2020, 2027, "Sectionneur HT sous banquette AR", "levier", "Assise déposée", "Assise de banquette déposée", 5, "Gants classe 0", .50, .74, "Polestar"),
+    K("byd", /atto|dolphin|seal|han|tang|song|yuan/, 2020, 2027, "MSD (manual service disconnect) sous banquette AR", "poignée", "Assise déposée : poignée MSD orange à extraire", "Assise de banquette déposée : poignée MSD orange à extraire", 10, "Gants classe 0 + écran facial", .50, .74, "BYD Blade"),
+    K("mg", /mg4|mg5|zs ev|marvel|cyberster/, 2019, 2027, "MSD sous banquette AR / plancher", "poignée", "Assise ou trappe plancher, poignée orange", "Assise de banquette ou trappe plancher, poignée orange", 10, "Gants classe 0", .50, .74, "MG EV"),
+    K("xiaomi", /su7|yu7/, 2024, 2027, "MSD / service plug plancher AR", "poignée", "Trappe plancher AR, fiche orange", "Trappe plancher AR, fiche orange", 10, "Gants classe 0 + écran", .50, .76, "Xiaomi"),
+    K("nio", /et5|et7|el6|el7|es6|es8/, 2021, 2027, "Sectionneur HT pack (swap) / service plug", "levier", "Trappe plancher AR ou baie de pack", "Trappe plancher AR ou baie de pack, connecteur orange", 10, "Gants classe 0", .50, .76, "NIO"),
+    K("xpeng", /p7|g9|g6|p5/, 2021, 2027, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "XPeng"),
+    K("zeekr", /001|007|009|x/, 2023, 2027, "Sectionneur HT sous banquette AR", "levier", "Assise déposée", "Assise de banquette déposée", 10, "Gants classe 0", .50, .74, "Zeekr SEA"),
+    K("leapmotor", /t03|c10|c11|c01/, 2021, 2027, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "Leapmotor"),
+    K("smart", /#1|#3|#5/, 2022, 2027, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 5, "Gants classe 0", .50, .74, "Smart SEA"),
+    K("rivian", /r1t|r1s|r2/, 2022, 2027, "Sectionneur HT sous plancher AR / boucle secours", "levier", "Trappe plancher AR, levier orange", "Trappe plancher AR, levier orange ; boucle de découpe repérée", 10, "Gants classe 0 + écran", .50, .78, "Rivian"),
+    K("lucid", /air|gravity/, 2022, 2027, "Sectionneur HT sous frunk / plancher AR", "levier", "Frunk ou trappe plancher AR", "Coffre AV ou trappe plancher AR, connecteur orange", 10, "Gants classe 0 + écran", .50, .18, "Lucid"),
+    K("aiways", /u5|u6/, 2020, 2027, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "Aiways"),
+    K("seres", /5|3|7/, 2021, 2027, "Service plug plancher AR", "connecteur", "Trappe plancher AR", "Trappe plancher AR", 10, "Gants classe 0", .50, .76, "Seres")
   ];
-  var CONSIGN_GENERIC = { z: "Sectionneur / service plug orange près du pack HT (sous banquette AR ou plancher)", o: "levier", v: "Repérer le connecteur orange de maintenance", a: "Repérer le connecteur orange de maintenance ; à défaut couper la batterie 12 V et attendre", w: 10, e: "Gants isolants classe 0 + écran facial", x: .50, y: .74, src: "Procédure HT générique" };
+  var CONSIGN_GENERIC = { z: "Sectionneur / service plug orange près du pack HT (sous banquette AR ou plancher)", kind: "levier", vis: "Repérer le connecteur orange de maintenance", acc: "Repérer le connecteur orange de maintenance ; à défaut couper la batterie 12 V et attendre", wait: 10, epi: "Gants isolants classe 0 + écran facial", x: .50, y: .74, src: "Procédure HT générique" };
 
   var CONSIGN_PROC = [
     "Couper le contact, retirer la clé / éloigner le téléphone-clé, caler le véhicule.",
@@ -264,13 +269,12 @@ var Vin = (function () {
       if (c === '"') return "&quot;"; return "&#39;";
     });
   }
-  /* Normalisation du nom de modèle : accents retirés, casse ignorée,
-     ponctuation conservée (tirets, points) pour matcher « e-208 », « ID.3 ». */
   function mn(e) {
     return String(e.modelName || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   }
   function engHay(e) { return (e.label + " " + e.code + " " + e.fuel + " " + e.feed + " " + e.tech).toLowerCase(); }
   function yearHit(r, e) { var y0 = Math.max(r.y0, e.y0), y1 = Math.min(r.y1, e.y1); return y1 >= y0; }
+  function inBounds(s) { return s && typeof s.x === "number" && typeof s.y === "number" && s.x >= 0 && s.x <= 1 && s.y >= 0 && s.y <= 1; }
 
   function segFallback(e) {
     var seg = (e.seg || "").toLowerCase();
@@ -319,14 +323,12 @@ var Vin = (function () {
       for (i = 0; i < CONSIGN_RULES.length; i++) {
         var cr = CONSIGN_RULES[i];
         if (cr.b !== e.brand || !cr.m.test(name) || !yearHit(cr, e)) continue;
-        consign = { zone: cr.z, kind: cr.o, visib: cr.v, access: cr.a, wait: cr.x, epi: cr.t || "", x: cr.y0 || cr.x, y: cr.y1 || cr.y, src: cr.src };
-        consign.wait = 5; consign.x = cr.x; consign.y = cr.y;
-        if (typeof cr.src === "string" && cr.src.indexOf("proc") === 0) consign.wait = 10;
+        consign = { zone: cr.z, kind: cr.kind, visib: cr.vis, access: cr.acc, wait: cr.wait, epi: cr.epi, x: cr.x, y: cr.y, src: cr.src };
         break;
       }
-      if (!consign) consign = { zone: CONSIGN_GENERIC.z, kind: CONSIGN_GENERIC.o, visib: CONSIGN_GENERIC.v, access: CONSIGN_GENERIC.a, wait: CONSIGN_GENERIC.w, epi: CONSIGN_GENERIC.e, x: CONSIGN_GENERIC.x, y: CONSIGN_GENERIC.y, src: CONSIGN_GENERIC.src };
+      if (!consign) consign = { zone: CONSIGN_GENERIC.z, kind: CONSIGN_GENERIC.kind, visib: CONSIGN_GENERIC.vis, access: CONSIGN_GENERIC.acc, wait: CONSIGN_GENERIC.wait, epi: CONSIGN_GENERIC.epi, x: CONSIGN_GENERIC.x, y: CONSIGN_GENERIC.y, src: CONSIGN_GENERIC.src };
       if (!consign.epi) consign.epi = "Gants isolants classe 0 + écran facial";
-      if (!consign.wait || !(consign.wait > 0)) consign.wait = 5;
+      if (!(consign.wait > 0)) consign.wait = 5;
     }
     return { engine: e, vin: spot, consign: consign, source: source, ref: ref };
   }
@@ -343,18 +345,19 @@ var Vin = (function () {
       res.total++;
       if (!r.vin || !r.vin.zone) { res.anomalies.push(e.brandName + " " + e.modelName + " : aucun emplacement VIN"); continue; }
       if (!r.vin.orient || !r.vin.visib) res.anomalies.push(e.brandName + " " + e.modelName + " : sens de frappe ou condition de lecture manquante");
-      if (!(r.vin.x >= 0 && r.vin.x <= 1) || !(r.vin.y >= 0 && r.vin.y <= 1)) res.anomalies.push(e.brandName + " " + e.modelName + " : coordonnées croquis hors bornes");
+      if (!inBounds(r.vin)) res.anomalies.push(e.brandName + " " + e.modelName + " : coordonnées croquis VIN hors bornes");
       res.bySource[r.source] = (res.bySource[r.source] || 0) + 1;
       if (r.source.indexOf("règle modèle") === 0) res.modelsCovered[e.model] = 1;
       if (e.ev || e.fuel === "PHEV") {
         res.evTotal++;
-        if (!r.consign || !r.consign.zone || !(r.consign.wait > 0) || !r.consign.epi) { res.evNoConsign++; res.anomalies.push(e.brandName + " " + e.modelName + " : consignation HT incomplète"); }
+        if (!r.consign || !r.consign.zone || !(r.consign.wait > 0) || !r.consign.epi || !inBounds(r.consign)) {
+          res.evNoConsign++;
+          res.anomalies.push(e.brandName + " " + e.modelName + " : consignation HT incomplète ou croquis hors bornes");
+        }
       }
     }
-    var modelCount = (res.bySource["règle modèle + motorisation"] || 0) + (res.bySource["règle modèle + millésimes"] || 0);
-    var loose = (res.bySource["règle segment"] || 0);
-    res.modelCount = modelCount;
-    res.genericPct = Math.round((loose / Math.max(1, res.total)) * 100);
+    res.modelCount = (res.bySource["règle modèle + motorisation"] || 0) + (res.bySource["règle modèle + millésimes"] || 0);
+    res.genericPct = Math.round(((res.bySource["règle segment"] || 0) / Math.max(1, res.total)) * 100);
     return res;
   }
 
