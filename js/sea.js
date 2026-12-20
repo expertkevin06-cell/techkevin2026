@@ -1,13 +1,24 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   FOND D'ÉCRAN — CASCADE D'EAU VIVE RÉALISTE (canvas 2D)
-   Toutes les couleurs sont émises en syntaxe CSS classique à virgules
-   (hsla(h, s%, l%, a) / hsl(h, s%, l%)) : c'est la seule forme acceptée
-   par addColorStop sur TOUS les navigateurs et WebViews. La syntaxe
-   « espaces » était rejetée et provoquait l'échec du démarrage.
-   Scène : falaises, lèvre de chute, filaments accélérés par gravité, traits
-   d'eau vive, mousse d'impact, ondes concentriques, embruns ascendants,
-   bassin avec reflet et rochers de premier plan, vignette.
+   FOND D'ÉCRAN — CASCADE D'EAU VIVE + BULLES COLORÉES ANIMÉES (canvas 2D)
+   Scène composée en couches :
+     · décor pré-rendu : falaises rocheuses stratifiées, lèvre de chute,
+       halo lumineux, ciel de sous-bois (teinte réglable)
+     · chute : nappe de filaments ondulants accélérés par la gravité
+     · eau vive : traits de gouttes à vitesse croissante (v = g·t)
+     · impact : mousse bouillonnante, ondes concentriques, éclaboussures
+     · brume : embruns ascendants dérivant avec le vent
+     · bassin : surface ondulée, reflet étiré de la chute, vaguelettes,
+       rochers de premier plan cernés de mousse
+     · BULLES COLORÉES : sphères lumineuses multicolores qui montent,
+       oscillent et dérivent en arrière-plan ; leur densité suit
+       « Densité des filaments », leur taille/abondance suit
+       « Mousse & écume », leur éclat suit « Brume & lumière », leur
+       palette suit « Teinte de l'eau », leur mouvement suit
+       « Vitesse du courant » et « Dérive des embruns ».
+     · vignette + grain (CSS) pour la profondeur
+   Couleurs émises en syntaxe CSS classique à virgules (hsl / hsla),
+   seule forme acceptée par addColorStop sur tous les navigateurs.
    API conservée : start / set / get / reset / random / exportPNG.
    ══════════════════════════════════════════════════════════════════════ */
 var Sea = (function () {
@@ -16,7 +27,7 @@ var Sea = (function () {
   var cv, ctx, W = 0, H = 0, dpr = 1, raf = 0, t = 0, last = 0, running = false;
   var reduce = false;
   var bg = null;
-  var strands = [], drops = [], sprays = [], ripples = [], foams = [], rocks = [];
+  var strands = [], drops = [], sprays = [], ripples = [], foams = [], rocks = [], bubbles = [];
   var lipY = 0, basinY = 0, cx1 = 0, cx2 = 0;
 
   function srnd(seed) {
@@ -107,6 +118,26 @@ var Sea = (function () {
     }
   }
 
+  function makeBubble(seedAnywhere) {
+    var off = (Math.random() * 160) - 80;
+    return {
+      x: Math.random() * W,
+      y: seedAnywhere ? Math.random() * H : H + 20 + Math.random() * 60,
+      r: 4 + Math.random() * 22 * (0.6 + cfg.foam * 0.5),
+      vy: -(12 + Math.random() * 46),
+      vx: (Math.random() - .5) * 26,
+      hue: ((cfg.hue + off) % 360 + 360) % 360,
+      a: 0.12 + Math.random() * 0.30,
+      ph: Math.random() * 6.28,
+      sp: 0.5 + Math.random() * 1.6
+    };
+  }
+  function populateBubbles() {
+    var n = Math.round((16 + 30 * cfg.density) * (0.5 + cfg.foam * 0.6));
+    bubbles = [];
+    for (var i = 0; i < n; i++) bubbles.push(makeBubble(true));
+  }
+
   function populate() {
     var r = srnd(4242);
     var ns = Math.max(18, Math.round(70 * cfg.density));
@@ -122,6 +153,7 @@ var Sea = (function () {
     foams = [];
     for (var m = 0; m < nf2; m++) foams.push({ x: cx1 - 20 + r() * (cx2 - cx1 + 40), y: basinY - 4 + r() * 26, r: 2 + r() * 9, ph: r() * 6.28, sp: 2 + r() * 5 });
     ripples = [];
+    populateBubbles();
   }
 
   function drawBasin() {
@@ -273,6 +305,37 @@ var Sea = (function () {
     }
   }
 
+  function drawBubbles(dt) {
+    for (var i = 0; i < bubbles.length; i++) {
+      var b = bubbles[i];
+      var spd = cfg.speed * (reduce ? 0.3 : 1);
+      b.y += b.vy * dt * spd;
+      b.x += (b.vx + Math.sin(t * b.sp + b.ph) * 20 + cfg.drift * 34) * dt * spd;
+      if (b.y < -40 || b.x < -50 || b.x > W + 50) {
+        var nb = makeBubble(false);
+        bubbles[i] = nb;
+        continue;
+      }
+      var alpha = b.a * (0.55 + cfg.glow * 0.5);
+      var hx = b.x - b.r * 0.35, hy = b.y - b.r * 0.35;
+      var g = ctx.createRadialGradient(hx, hy, b.r * 0.1, b.x, b.y, b.r);
+      g.addColorStop(0, hsla(b.hue, 90, 86, Math.min(.9, alpha * 1.4).toFixed(3)));
+      g.addColorStop(.55, hsla(b.hue, 85, 66, (alpha * 0.5).toFixed(3)));
+      g.addColorStop(1, hsla(b.hue, 80, 55, (alpha * 0.85).toFixed(3)));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, 6.283);
+      ctx.fill();
+      ctx.strokeStyle = hsla(b.hue, 90, 80, Math.min(.85, alpha * 1.2).toFixed(3));
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      ctx.fillStyle = hsla(b.hue, 100, 92, Math.min(.9, alpha * 1.6).toFixed(3));
+      ctx.beginPath();
+      ctx.arc(b.x - b.r * 0.32, b.y - b.r * 0.32, Math.max(1.2, b.r * 0.18), 0, 6.283);
+      ctx.fill();
+    }
+  }
+
   function drawForeground() {
     var h = cfg.hue;
     for (var i = 0; i < rocks.length; i++) {
@@ -321,6 +384,7 @@ var Sea = (function () {
     drawImpact(dt);
     drawSpray(dt);
     drawForeground();
+    drawBubbles(dt);
     drawVignette();
     raf = requestAnimationFrame(frame);
   }
@@ -357,7 +421,8 @@ var Sea = (function () {
     cfg[k] = v;
     Store.write(CONFIG.K.sea, cfg);
     if (k === "density" || k === "foam") populate();
-    if (k === "depth" || k === "hue" || k === "glow" || k === "quality") resize();
+    if (k === "hue") populateBubbles();
+    if (k === "depth" || k === "glow" || k === "quality") resize();
   }
   function reset() { cfg = Object.assign({}, DEF); Store.write(CONFIG.K.sea, cfg); resize(); }
   function random() {
@@ -367,7 +432,7 @@ var Sea = (function () {
       density: .6 + Math.random() * 1.4,
       glow: .45 + Math.random() * .9,
       depth: .25 + Math.random() * .75,
-      hue: 172 + Math.random() * 52,
+      hue: 160 + Math.random() * 70,
       foam: .35 + Math.random() * 1.1,
       drift: Math.random() * 1.4,
       quality: Math.random() < .7 ? 1 : 0.6
