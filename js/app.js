@@ -48,7 +48,6 @@ var App={
     this.notes=Store.read(CONFIG.K.notes,{})||{};
     this.views=Store.read("tk26.views",[])||[];
     Auth.init().then(function(){
-      /* Session toujours volatile : mot de passe exigé à chaque lancement. */
       return Promise.resolve();
     }).then(function(){
       self.route();self.startPoll();
@@ -143,11 +142,6 @@ var App={
     this.net();this.bind();
   },
 
-  /* ─────────── ÉCRAN DE CONNEXION ───────────
-     Le mot de passe doit être SAISI : champs verrouillés en lecture seule
-     jusqu'au focus, pré-remplissage vidé, champs leurres pour absorber les
-     gestionnaires de mots de passe, et refus de toute soumission sans
-     frappe humaine détectée. */
   login:function(){
     var self=this,app=$("#app");
     function rn(){return "f"+Math.random().toString(36).slice(2,9);}
@@ -163,7 +157,7 @@ var App={
     nf(DATA.BRANDS.length)+' marques · '+nf(DATA.MODELS.length)+' modèles · '+nf(DATA.ENGINES.length)+' motorisations réelles</p>'+
     '<div class="row" style="justify-content:center;margin-top:.6rem">'+regs+'</div></div>'+
     '<div class="card" style="border-color:#7a5a12"><div class="row"><span class="pill admin">🔐 Authentification obligatoire</span></div>'+
-    '<p class="mut" style="margin-top:.4rem">Le mot de passe est exigé <b>à chaque lancement</b>, sur tous les navigateurs. Aucune session n\'est mémorisée et le remplissage automatique est désactivé : la saisie manuelle est requise.</p></div>'+
+    '<p class="mut" style="margin-top:.4rem">Le mot de passe est exigé <b>à chaque lancement</b>, sur tous les navigateurs et dans l\'APK. Aucune session n\'est mémorisée et le remplissage automatique est désactivé : la saisie manuelle est requise.</p></div>'+
     '<div class="card"><h2>🔑 Administrateur</h2><p class="mut">Accès total : lots 20 000, import, exports, réglages, gestion des tiers. La base massive est sauvegardée localement sur cet appareil.</p>'+
     '<label>Mot de passe administrateur</label><input id="ap" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="Saisir le mot de passe" spellcheck="false">'+
     '<button class="btn blk" id="la" style="margin-top:.6rem">Ouvrir la session administrateur</button><div id="ea"></div></div>'+
@@ -183,7 +177,6 @@ var App={
     function wipe(){["ap","tp","tc"].forEach(function(i){var e=document.getElementById(i);if(e){e.value="";e.setAttribute("value","");}});}
     wipe();setTimeout(wipe,120);setTimeout(wipe,400);setTimeout(wipe,900);
 
-    /* Verrou anti-autofill + exigence de frappe manuelle. */
     function secure(inputId,btnId,errId,label){
       var el=document.getElementById(inputId),btn=document.getElementById(btnId),box=document.getElementById(errId);
       if(!el||!btn)return;
@@ -191,9 +184,7 @@ var App={
       el.setAttribute("readonly","readonly");
       el.addEventListener("focus",function(){el.removeAttribute("readonly");});
       el.addEventListener("input",function(){el.__tkTyped=true;});
-      [0,80,300,800].forEach(function(ms){
-        setTimeout(function(){if(document.activeElement!==el)el.value="";},ms);
-      });
+      [0,80,300,800].forEach(function(ms){setTimeout(function(){if(document.activeElement!==el)el.value="";},ms);});
       var orig=btn.onclick;
       btn.onclick=function(ev){
         if(!el.__tkTyped||!el.value){
@@ -436,15 +427,20 @@ var App={
       return '<div class="ctl"><label>'+label+' <output id="o-'+k+'">'+c[k]+'</output></label>'+
       '<input type="range" data-sea="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+c[k]+'"></div>';
     }
-    return '<div class="card"><div class="row"><h2>🌊 Ambiance marine — réglages live</h2><div class="sp"></div>'+
+    return '<div class="card"><div class="row"><h2>🌊 Cascade d\'eau vive — réglages live</h2><div class="sp"></div>'+
     '<button class="btn sm ghost" data-a="sea-reset">↺ Défaut</button>'+
     '<button class="btn sm ghost" data-a="sea-random">🎲 Aléatoire</button>'+
     (!tier()?'<button class="btn sm ghost" data-a="sea-export">🖼 Export PNG</button>':'')+'</div>'+
-    '<p class="mut">Le fond « mer qui s\'écoule » est rendu en canvas ; chaque réglage s\'applique immédiatement.'+(tier()?" En mode consultation les réglages restent en mémoire seulement.":"")+'</p>'+
+    '<p class="mut">Le fond « cascade d\'eau vive » est rendu en canvas : filaments de chute accélérés par la gravité, traits d\'eau vive, mousse d\'impact, ondes concentriques, embruns ascendants, reflet du bassin et rochers de premier plan. Chaque réglage s\'applique immédiatement.'+(tier()?" En mode consultation les réglages restent en mémoire seulement.":"")+'</p>'+
     '<div class="seadock" style="margin-top:.6rem">'+
-    ctl("speed","Vitesse",0,3,.05)+ctl("amp","Amplitude",0,3,.05)+ctl("density","Densité",.2,3,.05)+
-    ctl("glow","Lumière",0,1.5,.05)+ctl("depth","Profondeur",0,1,.05)+ctl("hue","Teinte",150,260,1)+
-    ctl("foam","Écume",0,1.5,.05)+ctl("drift","Dérive",0,2,.05)+
+    ctl("speed","Vitesse du courant",0,3,.05)+
+    ctl("amp","Puissance de chute",0,3,.05)+
+    ctl("density","Densité des filaments",.2,3,.05)+
+    ctl("glow","Brume & lumière",0,1.5,.05)+
+    ctl("depth","Profondeur du bassin",0,1,.05)+
+    ctl("hue","Teinte de l'eau",150,230,1)+
+    ctl("foam","Mousse & écume",0,1.5,.05)+
+    ctl("drift","Dérive des embruns",0,2,.05)+
     '<div class="ctl"><label>Qualité <output id="o-quality">'+(c.quality>=1?"haute":"éco")+'</output></label>'+
     '<select data-sea="quality"><option value="1" '+(c.quality>=1?"selected":"")+'>Haute (2×)</option><option value="0.6" '+(c.quality<1?"selected":"")+'>Éco (1.25×)</option></select></div>'+
     '</div></div>';
@@ -752,7 +748,7 @@ var App={
       '<select id="batch-n" style="max-width:180px"><option value="20000">20 000 fiches</option><option value="40000">40 000 fiches</option><option value="60000">60 000 fiches</option><option value="5000">5 000 (test)</option></select>'+
       '<button class="btn warn" data-a="batch-go" '+(this.busy?"disabled":"")+'>⚡ Lancer le lot</button></div>'+
       '<div id="batch-prog" style="margin-top:.7rem"></div>'+
-      '<p class="mut" style="margin-top:.5rem">Persistance base : '+(IDB.available()?"IndexedDB active":"IndexedDB indisponible — fiches en mémoire")+' · stockage local '+Math.round(ss.bytes/1024)+' Ko · session : volatile.</p></div>';
+      '<p class="mut" style="margin-top:.5rem">Persistance base : '+(IDB.available()?"IndexedDB active":"IndexedDB indisponible — fiches en mémoire")+' · stockage local '+Math.round(ss.bytes/1024)+' Ko · session volatile.</p></div>';
       return;
     }
     if(this.adminTab==="tiers"){
@@ -854,7 +850,7 @@ var App={
     }
     return '<div class="card hero"><div class="row"><h1>🩺 Auto-vérification</h1><div class="sp"></div>'+
     '<span class="pill '+(fails.length?"off":warns.length?"":"on")+'">'+(fails.length?fails.length+" défaut(s)":warns.length?warns.length+" alerte(s)":"tout conforme")+'</span></div>'+
-    '<p class="mut">Chargement des modules, contrats d\'interface, corrélation inter-fichiers, attribution technologique, fluides et fonctions métier. Emplacements fautifs au format fichier:ligne:colonne.</p>'+
+    '<p class="mut">Chargement des modules, contrats d\'interface, corrélation inter-fichiers, attribution technologique, fluides, spécifications, VIN et fonctions métier. Emplacements fautifs au format fichier:ligne:colonne.</p>'+
     '<div class="row" style="margin-top:.7rem"><button class="btn" data-a="rerun">↻ Relancer les tests fonctionnels</button>'+
     '<button class="btn ghost" data-a="boot-report">📋 Copier le rapport de boot</button>'+
     '<button class="btn ghost" data-a="show-boot">🧬 Revoir le diagnostic de boot</button>'+
@@ -1165,9 +1161,9 @@ document.addEventListener("click",function(e){
     if(navigator.serviceWorker)jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(x){x.unregister();});}));
     Promise.all(jobs).then(function(){toast("Cache purgé — rechargement","ok");setTimeout(function(){location.reload();},700);});
     return;}
-  if(a==="sea-reset"){Sea.reset();S.repaint();toast("Ambiance réinitialisée");return;}
-  if(a==="sea-random"){Sea.random();S.repaint();toast("🎲 Ambiance aléatoire");return;}
-  if(a==="sea-export"){if(!guardData())return;Sea.exportPNG();toast("🖼 Fond exporté en PNG","ok");return;}
+  if(a==="sea-reset"){Sea.reset();S.repaint();toast("Cascade réinitialisée");return;}
+  if(a==="sea-random"){Sea.random();S.repaint();toast("🎲 Cascade aléatoire");return;}
+  if(a==="sea-export"){if(!guardData())return;Sea.exportPNG();toast("🖼 Fond cascade exporté en PNG","ok");return;}
 });
 
 document.addEventListener("keydown",function(e){
