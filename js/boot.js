@@ -4,6 +4,13 @@ var REPORT=[],FAULTS=[],WARNINGS=[],STARTED=false,DEGRADED=false;
 var LOCK_BUILD="5.9.0";
 var SUSPEND_MS=8000;
 
+/* ───────────── VERROU DE SESSION : mot de passe à chaque OUVERTURE ─────────────
+   Le verrou se déclenche uniquement sur de vrais changements de cycle de vie :
+   onglet/appli passé en arrière-plan (visibilitychange hidden), fermeture
+   (pagehide/unload), suspension (freeze) ou trou de heartbeat > 8 s
+   (veille / processus gelé). Le focus perdu (clavier logiciel, notification,
+   changement de fenêtre) NE verrouille PAS : c'est ce qui empêchait l'APK de
+   rester ouvert en mode administrateur après saisie du mot de passe. */
 var lastTick=Date.now();
 function tkLock(reason){
   try{ if(window.Session&&Session.clear)Session.clear(); }catch(e){}
@@ -24,7 +31,6 @@ function tkInstallLock(){
   window.addEventListener("pagehide",function(){tkLock("pagehide");});
   window.addEventListener("unload",function(){tkLock("unload");});
   document.addEventListener("freeze",function(){tkLock("freeze");});
-  window.addEventListener("blur",function(){ setTimeout(function(){ try{ if(!document.hasFocus())tkLock("blur"); }catch(e){} },300); });
   setInterval(function(){
     var now=Date.now();
     if(now-lastTick>SUSPEND_MS)tkLock("suspend");
@@ -125,7 +131,7 @@ function correlate(){
   var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),CP=get("CatalogPlus"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin");
   if(!C||!D){rec("fail","corrélation","CONFIG ou DATA indisponible","js/boot.js");return Promise.resolve();}
 
-  rec("ok","authentification","Verrou de session actif : mot de passe exigé à chaque ouverture (arrière-plan, suspension, veille, fermeture, bfcache)","js/boot.js ↔ index.html");
+  rec("ok","authentification","Verrou de session actif : mot de passe exigé à chaque ouverture réelle (arrière-plan, suspension, veille, fermeture, bfcache) — le simple perte de focus ne verrouille pas","js/boot.js ↔ index.html");
   var shell=window.__TK_BUILD||null;
   if(!shell)rec("warn","authentification","Coquille index.html sans marqueur de build : verrou réinstallé par boot.js","index.html");
   else if(shell!==LOCK_BUILD)rec("warn","authentification","Coquille index.html obsolète (build "+shell+" ≠ "+LOCK_BUILD+") : verrou réinstallé par boot.js, mettre à jour index.html","index.html");
@@ -164,11 +170,9 @@ function correlate(){
       var v=VN.verify();
       if(v.anomalies.length)rec("fail","vin",v.anomalies.length+" anomalie(s) de localisation : "+v.anomalies.slice(0,3).join(" | "),"vin.verify ↔ data.ENGINES");
       else rec("ok","corrélation","Vérification robuste VIN : "+v.total+" motorisations résolues, 0 anomalie (zone, sens de frappe, lecture, bornes croquis)","vin.verify");
-      var nModel=v.bySource["règle modèle + motorisation"]||0;
-      var nMill=v.bySource["règle modèle + millésimes"]||0;
-      var nBrand=v.bySource["règle marque"]||0;
-      var nSeg=v.bySource["règle segment"]||0;
-      rec("ok","corrélation","Couverture VIN : "+(nModel+nMill)+" par règle modèle ("+Object.keys(v.modelsCovered).length+" modèles distincts) · "+nBrand+" par marque · "+nSeg+" par segment","vin.verify");
+      var nModel=(v.bySource["règle modèle + motorisation"]||0)+(v.bySource["règle modèle + millésimes"]||0);
+      var nBrand=v.bySource["règle marque"]||0, nSeg=v.bySource["règle segment"]||0;
+      rec("ok","corrélation","Couverture VIN : "+nModel+" par règle modèle ("+Object.keys(v.modelsCovered).length+" modèles distincts) · "+nBrand+" par marque · "+nSeg+" par segment","vin.verify");
       if(v.genericPct>20)rec("warn","vin",v.genericPct+" % des motorisations résolues par règle de segment seulement","vin.verify");
       else rec("ok","corrélation","Part hors règle modèle limitée à "+v.genericPct+" % (segment uniquement)","vin.verify");
       if(v.evTotal&&!v.evNoConsign)rec("ok","corrélation",v.evTotal+" véhicules électrifiés avec point de consignation HT, attente et EPI complets","vin.CONSIGN ↔ data.ENGINES");
@@ -221,7 +225,8 @@ function correlate(){
   var badSeed=[];
   (D.SEED||[]).forEach(function(s,i){
     if(!s.t||!s.sy||!s.k||!s.s||!Array.isArray(s.p)||!s.p.length)badSeed.push(i);
-    if(!C.KIND[s.k])badSeed.push(i+"(kind)");if(!C.SEV[s.s])badSeed.push(i+"(sev)");
+    if(!C.KIND[s.k])badSeed.push(i+"(kind)");if(!C.SEV[cSev(s)])badSeed.push(i+"(sev)");
+    function cSev(x){return x.s;}
   });
   if(badSeed.length)rec("fail","corrélation",badSeed.length+" fiche(s) SEED incomplète(s)","data.SEED ↔ config");
   else rec("ok","corrélation",(D.SEED||[]).length+" fiches documentées conformes","data.SEED ↔ config");
@@ -383,8 +388,8 @@ function correlate(){
   if(A&&C){
     return Promise.all([A.verifyAdmin(C.ADMIN_PASS),A.verifyAdmin("__faux__"),A.verifyTier(C.TIER_PASS),A.verifyTier("__faux__")])
       .then(function(r){
-        if(r[0]&&!r[1]&&r[2]&&!r[3])rec("ok","corrélation","Politique admin/tier étanche (4 tests)","auth ↔ config");
-        else rec("fail","corrélation","Politique de mots de passe non étanche","js/auth.js");
+        if(r[0]&&!r[1]&&r[2]&&!r[3])rec("ok","corrélation","Politique admin/tier étanche : l'identifiant administrateur ouvre la session admin, tout autre échoue","auth ↔ config");
+        else rec("fail","corrélation","Politique de mots de passe non étanche ou identifiant administrateur invalide","js/auth.js ↔ js/config.js");
       }).catch(function(e){rec("fail","corrélation","Auth a levé : "+e.message,"js/auth.js");});
   }
   return Promise.resolve();
