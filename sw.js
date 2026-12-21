@@ -1,19 +1,20 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   SERVICE WORKER — cache tk26-v16
+   SERVICE WORKER — cache tk26-v18
    · Network-first strict pour le code, les pages, le manifeste et les
      styles : aucune version antérieure ne peut être exécutée.
    · À l'installation, tous les caches antérieurs sont détruits.
    · Hors ligne : repli cache pour les assets, offline.html pour la
-     navigation. Analyse photo, croquis VIN et consignation : 100 % locaux.
+     navigation. Emblèmes de marques, analyse photo, croquis VIN et
+     cascade : 100 % locaux, aucun réseau requis.
    ══════════════════════════════════════════════════════════════════════ */
-var CACHE = "tk26-v16";
-var BUILD = "5.9.0";
+var CACHE = "tk26-v18";
+var BUILD = "5.11.0";
 var ASSETS = ["./", "./index.html", "./offline.html", "./manifest.json", "./css/style.css",
   "./js/boot.js", "./js/config.js", "./js/store.js", "./js/data.js", "./js/catalog-plus.js",
   "./js/tech.js", "./js/engine.js", "./js/fluids.js", "./js/specs.js", "./js/vin.js",
-  "./js/quick.js", "./js/photo.js", "./js/auth.js", "./js/bus.js", "./js/io.js", "./js/sea.js",
-  "./js/selftest.js", "./js/app.js", "./assets/icons/icon.svg"];
+  "./js/quick.js", "./js/photo.js", "./js/badges.js", "./js/auth.js", "./js/bus.js", "./js/io.js",
+  "./js/sea.js", "./js/selftest.js", "./js/app.js", "./assets/icons/icon.svg"];
 
 function bust(u) {
   return u + (u.indexOf("?") >= 0 ? "&" : "?") + "b=" + BUILD;
