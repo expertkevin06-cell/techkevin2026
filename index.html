@@ -7,12 +7,12 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="description" content="TechKevin2026 — banc de diagnostic expert 2018-2027 : motorisations réelles, DTC, TSB, campagnes, plans d'entretien 200 000 km, protocoles de remise en état, diagnostic photo, VIN et consignation HT.">
+<meta name="description" content="TechKevin2026 — banc de diagnostic expert 2018-2027 : motorisations réelles, DTC, TSB, campagnes, plans d'entretien 200 000 km, protocoles de remise en état, diagnostic photo, VIN, consignation HT et emblèmes de marques.">
 <title>TechKevin2026 — Banc diagnostic expert</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/icons/icon.svg">
-<link rel="stylesheet" href="css/style.css?v=5.9.0">
+<link rel="stylesheet" href="css/style.css?v=5.11.0">
 </head>
 <body>
 <canvas id="sea" aria-hidden="true"></canvas>
@@ -53,17 +53,17 @@
 
 <script>
 /* ══════════════════════════════════════════════════════════════════════
-   GARDE D'AUTHENTIFICATION — coquille (build 5.9.0)
+   GARDE D'AUTHENTIFICATION — coquille (build 5.11.0)
    Mot de passe exigé à CHAQUE ouverture (navigateur, PWA, APK) :
    purge des sessions héritées, détection de changement de build avec
    destruction SW/caches puis reload unique, verrou immédiat au passage
-   en arrière-plan, rechargement forcé sur reprise bfcache.
+   en arrière-plan / suspension / fermeture, reload forcé sur bfcache.
    Le verrou complet (heartbeat anti-suspension) est réinstallé par
    js/boot.js, donc actif même si cette coquille est servie en version
    antérieure.
    ══════════════════════════════════════════════════════════════════════ */
 (function () {
-  var BUILD = "5.9.0";
+  var BUILD = "5.11.0";
   var KEY = "__tk_build";
   var LOCK = "__tk_lock";
   window.__TK_BUILD = BUILD;
@@ -147,7 +147,7 @@
   });
   window.addEventListener("pagehide", function () { lockNow(); });
   window.addEventListener("blur", function () {
-    setTimeout(function () { try { if (!document.hasFocus()) lockNow(); } catch (e) { } }, 300);
+    setTimeout(function () { try { if (!document.hasFocus() && document.visibilityState === "hidden") lockNow(); } catch (e) { } }, 300);
   });
   document.addEventListener("freeze", function () { lockNow(); });
   window.addEventListener("pageshow", function (e) {
@@ -157,8 +157,9 @@
 })();
 </script>
 
-<script src="js/boot.js?v=5.9.0"></script>
-<script src="js/photo.js?v=5.9.0"></script>
-<script src="js/vin.js?v=5.9.0"></script>
+<script src="js/boot.js?v=5.11.0"></script>
+<script src="js/photo.js?v=5.11.0"></script>
+<script src="js/vin.js?v=5.11.0"></script>
+<script src="js/badges.js?v=5.11.0"></script>
 </body>
 </html>
