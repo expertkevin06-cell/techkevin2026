@@ -142,6 +142,12 @@ var App={
     this.net();this.bind();
   },
 
+  /* ─────────── ÉCRAN DE CONNEXION ───────────
+     Le champ de mot de passe est TOUJOURS tapable (pas de readonly : le
+     clavier logiciel de l'APK / WebView doit s'ouvrir au premier tap),
+     toujours vide au rendu, toujours masqué (type password), autofill et
+     gestionnaires de mots de passe neutralisés (champs leurres + vidages).
+     La soumission exige une frappe manuelle détectée. */
   login:function(){
     var self=this,app=$("#app");
     function rn(){return "f"+Math.random().toString(36).slice(2,9);}
@@ -157,13 +163,13 @@ var App={
     nf(DATA.BRANDS.length)+' marques · '+nf(DATA.MODELS.length)+' modèles · '+nf(DATA.ENGINES.length)+' motorisations réelles</p>'+
     '<div class="row" style="justify-content:center;margin-top:.6rem">'+regs+'</div></div>'+
     '<div class="card" style="border-color:#7a5a12"><div class="row"><span class="pill admin">🔐 Authentification obligatoire</span></div>'+
-    '<p class="mut" style="margin-top:.4rem">Le mot de passe est exigé <b>à chaque lancement</b>, sur tous les navigateurs et dans l\'APK. Aucune session n\'est mémorisée et le remplissage automatique est désactivé : la saisie manuelle est requise.</p></div>'+
+    '<p class="mut" style="margin-top:.4rem">Le mot de passe est exigé <b>à chaque lancement</b>, sur tous les navigateurs et dans l\'APK. Aucune session n\'est mémorisée, le champ reste vide et masqué, et le remplissage automatique est désactivé : la saisie manuelle est requise.</p></div>'+
     '<div class="card"><h2>🔑 Administrateur</h2><p class="mut">Accès total : lots 20 000, import, exports, réglages, gestion des tiers. La base massive est sauvegardée localement sur cet appareil.</p>'+
-    '<label>Mot de passe administrateur</label><input id="ap" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="Saisir le mot de passe" spellcheck="false">'+
+    '<label>Mot de passe administrateur</label><input id="ap" type="password" name="'+rn()+'" autocomplete="off" placeholder="Saisir le mot de passe" spellcheck="false" inputmode="text">'+
     '<button class="btn blk" id="la" style="margin-top:.6rem">Ouvrir la session administrateur</button><div id="ea"></div></div>'+
     '<div class="card"><h2>👁 Tiers — consultation stricte</h2>'+
     '<p class="mut">Lecture à l\'écran : recherche, corrélation, protocoles, plans d\'entretien. <b style="color:var(--amber)">Aucun import, aucun export, aucune copie, aucun téléchargement, aucune installation, aucune sauvegarde locale.</b></p>'+
-    '<label>Mot de passe tiers</label><input id="tp" type="password" name="'+rn()+'" autocomplete="new-password" placeholder="Saisir le mot de passe" spellcheck="false">'+
+    '<label>Mot de passe tiers</label><input id="tp" type="password" name="'+rn()+'" autocomplete="off" placeholder="Saisir le mot de passe" spellcheck="false">'+
     '<button class="btn ghost blk" id="lt" style="margin-top:.6rem">Entrer en consultation</button><div id="et"></div>'+
     '<hr style="border-color:var(--line);margin:1rem 0"><label>Code d\'accès nominatif</label>'+
     '<input id="tc" name="'+rn()+'" autocomplete="off" placeholder="TIER-XXXXXX" style="text-transform:uppercase">'+
@@ -181,9 +187,9 @@ var App={
       var el=document.getElementById(inputId),btn=document.getElementById(btnId),box=document.getElementById(errId);
       if(!el||!btn)return;
       el.__tkTyped=false;
-      el.setAttribute("readonly","readonly");
-      el.addEventListener("focus",function(){el.removeAttribute("readonly");});
+      el.setAttribute("autocomplete","off");
       el.addEventListener("input",function(){el.__tkTyped=true;});
+      el.addEventListener("keydown",function(){el.__tkTyped=true;});
       [0,80,300,800].forEach(function(ms){setTimeout(function(){if(document.activeElement!==el)el.value="";},ms);});
       var orig=btn.onclick;
       btn.onclick=function(ev){
@@ -431,15 +437,15 @@ var App={
     '<button class="btn sm ghost" data-a="sea-reset">↺ Défaut</button>'+
     '<button class="btn sm ghost" data-a="sea-random">🎲 Aléatoire</button>'+
     (!tier()?'<button class="btn sm ghost" data-a="sea-export">🖼 Export PNG</button>':'')+'</div>'+
-    '<p class="mut">Le fond « cascade d\'eau vive » est rendu en canvas : filaments de chute accélérés par la gravité, traits d\'eau vive, mousse d\'impact, ondes concentriques, embruns ascendants, reflet du bassin et rochers de premier plan. Chaque réglage s\'applique immédiatement.'+(tier()?" En mode consultation les réglages restent en mémoire seulement.":"")+'</p>'+
+    '<p class="mut">Le fond « cascade d\'eau vive » est rendu en canvas : filaments de chute accélérés, traits d\'eau, mousse d\'impact, ondes, embruns, reflet du bassin, rochers moussus et bulles colorées flottantes. Chaque réglage s\'applique immédiatement.'+(tier()?" En mode consultation les réglages restent en mémoire seulement.":"")+'</p>'+
     '<div class="seadock" style="margin-top:.6rem">'+
     ctl("speed","Vitesse du courant",0,3,.05)+
     ctl("amp","Puissance de chute",0,3,.05)+
-    ctl("density","Densité des filaments",.2,3,.05)+
+    ctl("density","Densité filaments & bulles",.2,3,.05)+
     ctl("glow","Brume & lumière",0,1.5,.05)+
     ctl("depth","Profondeur du bassin",0,1,.05)+
     ctl("hue","Teinte de l'eau",150,230,1)+
-    ctl("foam","Mousse & écume",0,1.5,.05)+
+    ctl("foam","Mousse, écume & bulles",0,1.5,.05)+
     ctl("drift","Dérive des embruns",0,2,.05)+
     '<div class="ctl"><label>Qualité <output id="o-quality">'+(c.quality>=1?"haute":"éco")+'</output></label>'+
     '<select data-sea="quality"><option value="1" '+(c.quality>=1?"selected":"")+'>Haute (2×)</option><option value="0.6" '+(c.quality<1?"selected":"")+'>Éco (1.25×)</option></select></div>'+
@@ -786,8 +792,8 @@ var App={
       '<div class="card stat" style="margin:0"><b>'+Math.round(ss.bytes/1024)+' Ko</b><span>Stockage local</span></div>'+
       '<div class="card stat" style="margin:0"><b>'+(ss.persistent?"active":"mémoire")+'</b><span>Persistance base</span></div></div>'+
       '<div class="row" style="margin-top:.7rem"><button class="btn ghost sm" data-a="free-space">🧹 Libérer de l\'espace disque</button></div></div>'+
-      '<div class="card"><h2>🔐 Session & mots de passe</h2>'+
-      '<p class="mut">Mot de passe exigé à chaque lancement, sans exception. Administrateur : accès total et persistance de la base. Tiers : consultation stricte, codes nominatifs révocables à distance.</p>'+
+      '<div class="card"><h2>🔐 Session & identifiants</h2>'+
+      '<p class="mut">Identifiant administrateur exigé à chaque lancement, saisi manuellement, jamais affiché ni stocké en clair. Administrateur : accès total et persistance de la base. Tiers : consultation stricte, codes nominatifs révocables.</p>'+
       '<button class="btn ghost" data-a="forget" style="margin-top:.6rem">Effacer toute mémorisation résiduelle</button></div>';
       return;
     }
@@ -861,7 +867,7 @@ var App={
     '<div class="card stat" style="margin:0"><b>'+nf(Engine.stats().total)+'</b><span>Fiches</span></div>'+
     '<div class="card stat" style="margin:0"><b>'+nf(DATA.ENGINES.length)+'</b><span>Motorisations</span></div>'+
     '<div class="card stat" style="margin:0"><b>'+nf(Object.keys(DATA.DTC).length)+'</b><span>Codes DTC</span></div></div>'+
-    '<p class="mut" style="margin-top:.5rem">Rôle : '+(Session.role()||"aucun")+' · session : volatile (mot de passe à chaque lancement) · persistance base : '+(ss.persistent?"active (admin)":"désactivée")+' · IndexedDB base massive : '+(IDB.gated("cards")?"verrouillée (tiers)":(IDB.available()?"active":"indisponible"))+' · build '+ (window.__TK_BUILD||CONFIG.VERSION) +'</p></div>';
+    '<p class="mut" style="margin-top:.5rem">Rôle : '+(Session.role()||"aucun")+' · session : volatile (identifiant à chaque lancement) · persistance base : '+(ss.persistent?"active (admin)":"désactivée")+' · IndexedDB base massive : '+(IDB.gated("cards")?"verrouillée (tiers)":(IDB.available()?"active":"indisponible"))+' · build '+ (window.__TK_BUILD||CONFIG.VERSION) +'</p></div>';
   },
 
   bind:function(){
