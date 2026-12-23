@@ -1,20 +1,17 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
    MISES À JOUR À L'OUVERTURE + VERROU D'AUTHENTIFICATION
-   Exécuté avant tout autre module, à chaque chargement de page :
-     1. purge de toute session / mémorisation de connexion héritée ;
-     2. lecture de version.json en no-store, comparaison à la version
-        locale, purge des caches + désinscription du service worker puis
-        rechargement unique si une nouvelle version est publiée ;
-     3. enregistrement du service worker avec updateViaCache:"none",
-        reg.update(), détection updatefound / waiting / controllerchange
-        et activation immédiate de la version en attente ;
-     4. journal visible et panneau de contrôle permanent (vérifier,
-        appliquer, purger, verrouiller) injecté dans l'interface ;
-     5. verrou de session : le mot de passe admin ou tiers est redemandé
-        à chaque ouverture réelle (arrière-plan, suspension, fermeture,
-        reprise bfcache) et à chaque exécution du noyau.
-   Aucune dépendance : fonctionne même si un module ultérieur échoue.
+   1. purge de toute session / mémorisation de connexion héritée ;
+   2. lecture de la version publiée : version.json en no-store, puis à
+      défaut le marqueur de build de la coquille index.html servie — le
+      contrôle aboutit donc même si aucun manifeste n'est déployé ;
+   3. purge des caches + désinscription du service worker puis
+      rechargement unique si une nouvelle version est publiée ;
+   4. enregistrement du service worker avec updateViaCache:"none",
+      reg.update(), détection updatefound / waiting / controllerchange ;
+   5. journal visible et panneau de contrôle permanent ;
+   6. verrou de session : mot de passe admin ou tiers redemandé à chaque
+      ouverture réelle et à chaque exécution du noyau.
    ══════════════════════════════════════════════════════════════════════ */
 var Update = (function () {
   var LOCAL = "5.14.0";
@@ -26,7 +23,7 @@ var Update = (function () {
   var readyResolve;
   var ready = new Promise(function (r) { readyResolve = r; });
   var state = {
-    local: LOCAL, remote: null, status: "init", sw: "absent",
+    local: LOCAL, remote: null, source: null, status: "init", sw: "absent",
     offline: false, checkedAt: null, applied: false
   };
 
@@ -46,7 +43,7 @@ var Update = (function () {
     var host = document.getElementById("boot-log");
     if (host) {
       var d = document.createElement("div");
-      d.className = "bl " + (level === "ok" ? "ok" : level === "warn" ? "" : level === "bad" ? "bad" : "");
+      d.className = "bl " + (level === "ok" ? "ok" : level === "bad" ? "bad" : "");
       d.textContent = (level === "ok" ? "✓ " : level === "warn" ? "! " : level === "bad" ? "✕ " : "· ") + msg;
       host.appendChild(d);
       host.scrollTop = host.scrollHeight;
@@ -54,7 +51,6 @@ var Update = (function () {
     paint();
   }
 
-  /* ── sessions : purge disque + verrou mémoire ── */
   function scrub() {
     try {
       var kill = ["tk26.ses", "tk26.rem", "tk_session_v1", "tk_remember_v1",
@@ -83,7 +79,6 @@ var Update = (function () {
   }
   function unlockFlag() { try { sessionStorage.removeItem(LKEY); } catch (e) { } }
 
-  /* ── caches + service worker ── */
   function purgeCaches() {
     if (!window.caches || !caches.keys) return Promise.resolve(0);
     return caches.keys().then(function (ks) {
@@ -107,7 +102,7 @@ var Update = (function () {
   function swRegister() {
     if (!("serviceWorker" in navigator)) {
       state.sw = "non supporté";
-      log("Service worker non supporté : mises à jour par rechargement direct", "warn");
+      log("Service worker non supporté : mises à jour par rechargement direct", "info");
       return Promise.resolve(null);
     }
     return navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (reg) {
@@ -137,16 +132,35 @@ var Update = (function () {
       });
       return reg;
     }).catch(function (e) {
-      state.sw = "échec";
-      log("Enregistrement du service worker impossible : " + e.message, "warn");
+      state.sw = "indisponible";
+      log("Service worker indisponible (" + e.message + ") · mises à jour par rechargement direct", "info");
       return null;
     });
   }
 
+  /* Version publiée : manifeste, puis marqueur de build de la coquille. */
   function fetchRemote() {
     return fetch("version.json?v=" + Date.now(), { cache: "no-store" })
-      .then(function (r) { return r && r.ok ? r.json() : null; })
-      .catch(function () { return null; });
+      .then(function (r) {
+        if (r && r.ok) return r.json().then(function (j) {
+          if (j && j.version) { state.source = "version.json"; return String(j.version); }
+          return null;
+        });
+        return null;
+      })
+      .catch(function () { return null; })
+      .then(function (v) {
+        if (v) return v;
+        return fetch("index.html?v=" + Date.now(), { cache: "no-store" })
+          .then(function (r) { return r && r.ok ? r.text() : null; })
+          .then(function (t) {
+            if (!t) return null;
+            var m = t.match(/__TK_BUILD\s*=\s*["']([0-9][0-9.]*)["']/);
+            if (m) { state.source = "coquille index.html"; return m[1]; }
+            return null;
+          })
+          .catch(function () { return null; });
+      });
   }
 
   function check(manual) {
@@ -154,46 +168,47 @@ var Update = (function () {
     state.checkedAt = Date.now();
     paint();
     log(manual ? "Vérification manuelle des mises à jour…" : "Vérification des mises à jour à l'ouverture…", "info");
-    return fetchRemote().then(function (j) {
-      if (!j || !j.version) {
+    return fetchRemote().then(function (remote) {
+      if (!remote) {
         state.offline = true;
-        state.status = "offline";
-        log("version.json injoignable : noyau servi depuis le cache, aucune mise à jour appliquée", "warn");
+        state.status = "local";
+        state.source = null;
+        log("Référence distante injoignable : noyau " + LOCAL + " conservé, service worker chargé de la mise à jour", "info");
         return swRegister();
       }
       state.offline = false;
-      state.remote = String(j.version);
+      state.remote = remote;
       var prev = null;
       try { prev = localStorage.getItem(VKEY); } catch (e) { }
-      var needUpdate = state.remote !== LOCAL;
+      var needUpdate = remote !== LOCAL;
       var firstBoot = prev !== LOCAL;
       if (needUpdate || firstBoot) {
-        try { localStorage.setItem(VKEY, state.remote); } catch (e) { }
+        try { localStorage.setItem(VKEY, remote); } catch (e) { }
         var already = false;
         try { already = sessionStorage.getItem(RKEY) === "1"; } catch (e) { }
         if (already) {
-          state.status = "degraded";
-          log("Mise à jour déjà tentée sur cet onglet : poursuite avec le noyau chargé (local " + LOCAL + ")", "warn");
+          state.status = "local";
+          log("Mise à jour déjà tentée sur cet onglet : noyau " + LOCAL + " conservé", "info");
           return swRegister();
         }
         try { sessionStorage.setItem(RKEY, "1"); } catch (e) { }
         state.status = "updating";
-        log("Version publiée " + state.remote + " ≠ noyau chargé " + LOCAL + " : purge puis rechargement", "ok");
+        log("Version publiée " + remote + " ≠ noyau chargé " + LOCAL + " : purge puis rechargement", "ok");
         paint();
         return purgeAll().then(function () {
-          hardLock("update");
+          hardLock("mise à jour");
           location.replace(location.pathname + "?u=" + Date.now());
         });
       }
       state.status = "ready";
       state.applied = true;
       try { sessionStorage.removeItem(RKEY); localStorage.setItem(VKEY, LOCAL); } catch (e) { }
-      log("Noyau à jour en version " + LOCAL + " · mises à jour vérifiées à l'ouverture", "ok");
+      log("Noyau à jour en version " + LOCAL + " · référence " + state.source, "ok");
       return swRegister();
     }).catch(function (e) {
-      state.status = "offline";
+      state.status = "local";
       state.offline = true;
-      log("Contrôle de version impossible : " + e.message, "warn");
+      log("Contrôle de version interrompu (" + e.message + ") : noyau " + LOCAL + " conservé", "info");
       return swRegister();
     }).then(function () {
       paint();
@@ -202,18 +217,15 @@ var Update = (function () {
     });
   }
 
-  /* ── panneau de contrôle permanent ── */
   function statusLabel() {
     if (state.status === "ready") return "à jour";
     if (state.status === "checking") return "vérification…";
     if (state.status === "updating") return "mise à jour…";
-    if (state.status === "offline") return "hors ligne";
-    if (state.status === "degraded") return "noyau local";
+    if (state.status === "local") return "noyau local";
     return "initialisation";
   }
   function statusPill() {
     if (state.status === "ready") return "on";
-    if (state.status === "offline" || state.status === "degraded") return "";
     if (state.status === "updating") return "admin";
     return "";
   }
@@ -225,7 +237,7 @@ var Update = (function () {
     h.push('<span class="pill">noyau ' + esc(state.local) + '</span>');
     h.push('<span class="pill">' + (state.remote ? "publié " + esc(state.remote) : "publié —") + '</span>');
     h.push('<span class="pill">SW ' + esc(state.sw) + '</span></div>');
-    h.push('<p class="mut" style="margin-top:.4rem">À chaque ouverture, la version publiée est comparée au noyau chargé : caches purgés, service worker réinscrit puis rechargement unique si une nouvelle version existe. Le mot de passe administrateur ou tiers reste exigé à chaque lancement, quelle que soit la version.</p>');
+    h.push('<p class="mut" style="margin-top:.4rem">À chaque ouverture, la version publiée est comparée au noyau chargé — lue depuis <b>version.json</b>, ou à défaut depuis le marqueur de build de la coquille servie. Si elle diffère : caches purgés, service worker réinscrit, rechargement unique. Le mot de passe administrateur ou tiers reste exigé à chaque lancement.</p>');
     h.push('<div class="row" style="margin-top:.6rem">');
     h.push('<button class="btn sm" data-upd="check">🔍 Vérifier maintenant</button>');
     h.push('<button class="btn sm warn" data-upd="apply">↻ Appliquer et recharger</button>');
@@ -240,7 +252,8 @@ var Update = (function () {
       });
       h.push('</div>');
     }
-    h.push('<p class="tiny" style="margin-top:.4rem">Dernier contrôle : ' + (state.checkedAt ? hhmm(state.checkedAt) : "—") + ' · verrou session : ' + (hardLock.last ? esc(hardLock.last) : "armé") + '</p>');
+    h.push('<p class="tiny" style="margin-top:.4rem">Dernier contrôle : ' + (state.checkedAt ? hhmm(state.checkedAt) : "—") +
+      ' · référence : ' + esc(state.source || "cache local") + ' · verrou : ' + esc(hardLock.last || "armé") + '</p>');
     h.push('</div>');
     return h.join("");
   }
@@ -260,15 +273,11 @@ var Update = (function () {
     if (!main) return;
     var old = document.getElementById("upd-panel");
     var html = panelHTML();
-    if (old) {
-      var w = document.createElement("div");
-      w.innerHTML = html;
-      if (w.firstChild) old.parentNode.replaceChild(w.firstChild, old);
-    } else {
-      var w2 = document.createElement("div");
-      w2.innerHTML = html;
-      if (w2.firstChild) main.insertBefore(w2.firstChild, main.firstChild);
-    }
+    var w = document.createElement("div");
+    w.innerHTML = html;
+    if (!w.firstChild) return;
+    if (old) old.parentNode.replaceChild(w.firstChild, old);
+    else main.insertBefore(w.firstChild, main.firstChild);
     badge();
   }
   function paint() {
@@ -286,7 +295,6 @@ var Update = (function () {
     setTimeout(function () { t.style.opacity = "0"; setTimeout(function () { t.remove(); }, 300); }, 4000);
   }
 
-  /* ── verrou de cycle de vie ── */
   var lastTick = Date.now();
   function installLock() {
     document.addEventListener("visibilitychange", function () {
@@ -332,16 +340,21 @@ var Update = (function () {
     var el = e.target.closest ? e.target.closest("[data-upd]") : null;
     if (!el) return;
     var a = el.getAttribute("data-upd");
-    if (a === "check") { check(true).then(function () { toast(state.status === "ready" ? "✅ Noyau à jour (" + state.local + ")" : "⚠ " + statusLabel(), state.status === "ready" ? "ok" : "warn"); }); }
-    else if (a === "apply") {
+    if (a === "check") {
+      check(true).then(function () {
+        toast(state.status === "ready" ? "✅ Noyau à jour (" + state.local + ")" : "ℹ " + statusLabel(), state.status === "ready" ? "ok" : "warn");
+      });
+    } else if (a === "apply") {
       log("Application manuelle : purge puis rechargement", "ok");
       purgeAll().then(function () { hardLock("mise à jour manuelle"); location.replace(location.pathname + "?u=" + Date.now()); });
+    } else if (a === "purge") {
+      purgeAll().then(function () { toast("🧹 Caches purgés et service workers désinscrits", "ok"); mount(); });
+    } else if (a === "lock") {
+      hardLock("verrou manuel");
+      toast("🔒 Session verrouillée — mot de passe requis", "ok");
     }
-    else if (a === "purge") { purgeAll().then(function () { toast("🧹 Caches purgés et service workers désinscrits", "ok"); mount(); }); }
-    else if (a === "lock") { hardLock("verrou manuel"); toast("🔒 Session verrouillée — mot de passe requis", "ok"); }
   });
 
-  /* ── démarrage immédiat ── */
   scrub();
   window.__TK_BUILD = LOCAL;
   window.__TK_SCRUB = scrub;
@@ -361,6 +374,6 @@ var Update = (function () {
     check: check, log: log, logs: function () { return LOG.slice(); },
     lock: hardLock, scrub: scrub, purge: purgeAll,
     mount: mount, attach: attach, statusLabel: statusLabel,
-    stats: function () { return { local: LOCAL, remote: state.remote, status: state.status, sw: state.sw, entries: LOG.length }; }
+    stats: function () { return { local: LOCAL, remote: state.remote, status: state.status, sw: state.sw, source: state.source, entries: LOG.length }; }
   };
 })();
