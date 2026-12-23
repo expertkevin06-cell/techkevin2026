@@ -307,7 +307,7 @@ var App={
       return '<span class="tag" style="border-color:'+(a.ok?"#12e3b2":"var(--line2)")+';color:'+(a.ok?"#12e3b2":"var(--mut)")+'">'+
       (a.ok?"✓":"○")+' '+a.n+(a.v?" · "+esc(a.v):"")+'</span>';
     }).join("");
-    var tiers=[[100,"Moteur exact"],[85,"Famille moteur"],[80:"Code moteur"],[60,"Modèle"],[45,"Marque"],[30,"Technologie"]];
+    var tiers=[[100,"Moteur exact"],[85,"Famille moteur"],[80,"Code moteur"],[60,"Modèle"],[45,"Marque"],[30,"Technologie"]];
     var bars=tiers.map(function(t){
       var n=f.tier[t[0]]||0;if(!n)return "";
       var pct=cards.length?Math.round(n/cards.length*100):0;
