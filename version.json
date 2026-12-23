@@ -1,0 +1,36 @@
+{
+  "app": "TechKevin2026",
+  "version": "5.14.0",
+  "build": 5140,
+  "released": "2026-12-24",
+  "core": [
+    "js/update.js",
+    "js/boot.js",
+    "js/config.js",
+    "js/store.js",
+    "js/data.js",
+    "js/engine.js",
+    "js/auth.js",
+    "js/io.js",
+    "js/sea.js",
+    "js/app.js"
+  ],
+  "modules": [
+    "js/catalog-plus.js",
+    "js/tech.js",
+    "js/fluids.js",
+    "js/specs.js",
+    "js/vin.js",
+    "js/quick.js",
+    "js/photo.js",
+    "js/badges.js",
+    "js/bus.js",
+    "js/selftest.js"
+  ],
+  "policy": {
+    "updateOnLaunch": true,
+    "passwordEveryLaunch": true,
+    "roles": ["admin", "tier"]
+  },
+  "notes": "Mise à jour vérifiée à chaque ouverture (navigateur, PWA, APK). Mot de passe administrateur ou tiers exigé à chaque lancement, session volatile, aucune mémorisation."
+}
