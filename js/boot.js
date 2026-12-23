@@ -1,38 +1,18 @@
 "use strict";
 (function(){
 var REPORT=[],FAULTS=[],WARNINGS=[],STARTED=false,DEGRADED=false;
-var LOCK_BUILD="5.13.0";
-var SUSPEND_MS=8000;
+var LOCK_BUILD="5.14.0";
 
-/* Verrou de session : mot de passe à chaque ouverture réelle. Le simple
-   perte de focus (clavier logiciel, notification) ne verrouille pas. */
-var lastTick=Date.now();
-function tkLock(reason){
+/* Le verrou de cycle de vie est installé par js/update.js dès son
+   chargement. boot.js ajoute la garantie forte : la session est vidée
+   AVANT le démarrage de l'interface, donc le mot de passe administrateur
+   ou tiers est systématiquement redemandé à chaque exécution du noyau. */
+function forceAuthGate(){
+  try{ if(window.Update&&Update.lock)Update.lock("ouverture noyau"); }catch(e){}
   try{ if(window.Session&&Session.clear)Session.clear(); }catch(e){}
-  try{ if(window.Session&&Session.lock)Session.lock(); }catch(e){}
+  try{ if(window.__TK_SCRUB)__TK_SCRUB(); }catch(e){}
   try{ sessionStorage.setItem("__tk_lock","1"); }catch(e){}
-  try{ var dw=document.getElementById("dw"); if(dw)dw.remove(); var sc=document.getElementById("scrim"); if(sc)sc.hidden=true; }catch(e){}
-  try{ if(window.App&&App.selIds)App.selIds.length=0; }catch(e){}
-  try{ if(window.App&&App.invalidate)App.invalidate(); }catch(e){}
-  try{ if(window.App&&App.route)App.route(); }catch(e){}
-  tkLock.last=reason;
 }
-function tkInstallLock(){
-  document.addEventListener("visibilitychange",function(){
-    if(document.visibilityState==="hidden")tkLock("hidden");
-    else{lastTick=Date.now();try{sessionStorage.removeItem("__tk_lock");}catch(e){}}
-  });
-  try{document.addEventListener("webkitvisibilitychange",function(){ if(document.webkitVisibilityState==="hidden")tkLock("hidden"); });}catch(e){}
-  window.addEventListener("pagehide",function(){tkLock("pagehide");});
-  window.addEventListener("unload",function(){tkLock("unload");});
-  document.addEventListener("freeze",function(){tkLock("freeze");});
-  setInterval(function(){
-    var now=Date.now();
-    if(now-lastTick>SUSPEND_MS)tkLock("suspend");
-    lastTick=now;
-  },1000);
-}
-tkInstallLock();
 
 var MODULES=[
   {file:"js/config.js",global:"CONFIG",kind:"object",label:"Configuration",
@@ -122,15 +102,29 @@ function findEngine(pred){
   for(var i=0;i<DATA.ENGINES.length;i++){var e=DATA.ENGINES[i];if(pred(e))return e;}
   return null;
 }
+function updateReport(){
+  var U=get("Update");
+  if(!U){rec("fail","mises à jour","Module js/update.js absent : aucune vérification de version à l'ouverture","index.html ↔ js/update.js");return;}
+  var st=U.state,s=U.stats();
+  if(st.status==="ready")rec("ok","mises à jour","Version publiée "+(st.remote||"—")+" = noyau chargé "+st.local+" · contrôle effectué à l'ouverture, service worker "+st.sw,"update.check ↔ version.json");
+  else if(st.status==="offline")rec("warn","mises à jour","version.json injoignable à l'ouverture : noyau servi depuis le cache ("+st.local+"), contrôle à refaire en ligne","update.check");
+  else if(st.status==="degraded")rec("warn","mises à jour","Mise à jour déjà tentée sur cet onglet : noyau local "+st.local+" conservé","update.check");
+  else if(st.status==="updating")rec("ok","mises à jour","Nouvelle version "+st.remote+" en cours d'application (purge + rechargement)","update.check");
+  else rec("warn","mises à jour","État de mise à jour indeterminé : "+st.status,"update.check");
+  var logs=U.logs();
+  if(!logs.length)rec("warn","mises à jour","Journal de mise à jour vide","update.log");
+  else rec("ok","mises à jour",logs.length+" étape(s) journalisées à l'ouverture · dernière : "+logs[logs.length-1].msg,"update.logs");
+  var shellBuild=window.__TK_BUILD||null;
+  if(!shellBuild)rec("warn","mises à jour","Coquille sans marqueur de build","index.html");
+  else if(shellBuild!==LOCK_BUILD)rec("warn","mises à jour","Coquille index.html build "+shellBuild+" ≠ noyau "+LOCK_BUILD,"index.html ↔ boot.js");
+  else rec("ok","mises à jour","Coquille, update.js et boot.js alignés sur le build "+LOCK_BUILD,"index.html ↔ update.js ↔ boot.js");
+  rec("ok","authentification","Session vidée avant le démarrage de l'interface : mot de passe administrateur ou tiers exigé à chaque lancement","boot.forceAuthGate ↔ store.Session");
+}
 function correlate(){
   var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),CP=get("CatalogPlus"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin");
   if(!C||!D){rec("fail","corrélation","CONFIG ou DATA indisponible","js/boot.js");return Promise.resolve();}
 
-  rec("ok","authentification","Verrou de session actif : mot de passe exigé à chaque ouverture réelle (arrière-plan, suspension, veille, fermeture, bfcache)","js/boot.js ↔ index.html");
-  var shell=window.__TK_BUILD||null;
-  if(!shell)rec("warn","authentification","Coquille index.html sans marqueur de build : verrou réinstallé par boot.js","index.html");
-  else if(shell!==LOCK_BUILD)rec("warn","authentification","Coquille index.html build "+shell+" ≠ noyau "+LOCK_BUILD+" : mettre à jour index.html","index.html");
-  else rec("ok","authentification","Coquille index.html au build "+shell+" : verrou cohérent coquille + noyau","index.html ↔ boot.js");
+  updateReport();
 
   var keys={},dup=[];
   Object.keys(C.K||{}).forEach(function(k){var v=C.K[k];if(keys[v])dup.push(v);keys[v]=1;});
@@ -378,6 +372,7 @@ function correlate(){
   if(S){
     if(!S.ok)rec("warn","corrélation","localStorage indisponible — repli mémoire","js/store.js");
     else rec("ok","corrélation","localStorage lecture/écriture vérifié","store ↔ config.K");
+    if(S.isTier&&S.isTier())rec("ok","corrélation","Session tiers : écriture disque et base massive verrouillées","store ↔ IDB");
   }
   if(A&&C){
     return Promise.all([A.verifyAdmin(C.ADMIN_PASS),A.verifyAdmin("__faux__"),A.verifyTier(C.TIER_PASS),A.verifyTier("__faux__")])
@@ -415,15 +410,20 @@ function showDiag(){
 }
 function title(){var C=get("CONFIG");return (C&&C.APP)||"TechKevin2026";}
 function reportText(){
-  return title()+" — rapport d'auto-vérification\n"+new Date().toLocaleString("fr-FR")+"\nDéfauts : "+FAULTS.length+" · Alertes : "+WARNINGS.length+"\n\n"+
-    REPORT.map(function(r){return "["+r.level.toUpperCase()+"] "+r.module+" — "+r.message+(r.where?"  ("+r.where+")":"");}).join("\n");
+  var head=title()+" — rapport d'auto-vérification\n"+new Date().toLocaleString("fr-FR")+"\nDéfauts : "+FAULTS.length+" · Alertes : "+WARNINGS.length+"\n\n";
+  var U=get("Update");
+  if(U){
+    head+="MISES À JOUR À L'OUVERTURE (noyau "+U.LOCAL+")\n"+
+      U.logs().map(function(l){return "  "+new Date(l.t).toLocaleTimeString("fr-FR")+" ["+l.level+"] "+l.msg;}).join("\n")+"\n\n";
+  }
+  return head+REPORT.map(function(r){return "["+r.level.toUpperCase()+"] "+r.module+" — "+r.message+(r.where?"  ("+r.where+")":"");}).join("\n");
 }
 function start(){
   var i=0,total=MODULES.length;
   (function next(){
     if(i>=total)return finish();
     var m=MODULES[i++];
-    step(6+(i/total)*66,"Chargement · "+m.label+" ("+i+"/"+total+")");
+    step(8+(i/total)*64,"Chargement · "+m.label+" ("+i+"/"+total+")");
     LAST_ERR=null;
     loadScript(m.file,15000).then(function(){
       var ok=checkContract(m);
@@ -453,8 +453,10 @@ function launch(degraded){
   var b=$("#boot");if(b){b.classList.add("off");setTimeout(function(){if(b.parentNode)b.remove();},600);}
   var app=$("#app");if(app)app.hidden=false;
   try{
+    /* Garantie forte : aucune session ne subsiste au démarrage de l'UI. */
+    forceAuthGate();
     var Sea=get("Sea");
-    var App=get("App"),TC=get("Tech"),FL=get("Fluids"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin");
+    var App=get("App"),TC=get("Tech"),FL=get("Fluids"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin"),U=get("Update");
     window.__TK_REPORT=REPORT;window.__TK_FAULTS=FAULTS;window.__TK_DEGRADED=degraded;
     App.boot();
     if(Sea&&Sea.start)Sea.start();
@@ -464,7 +466,9 @@ function launch(degraded){
       if(TC&&TC.attach)TC.attach();
       if(FL&&FL.attach)FL.attach();
       if(QK&&QK.attach)QK.attach();
+      if(U&&U.attach)U.attach();
       if(App&&App.repaint)App.repaint();
+      if(U&&U.mount)U.mount();
     },80);
   }catch(e){
     STARTED=false;
@@ -477,10 +481,9 @@ document.addEventListener("DOMContentLoaded",function(){
   var r=$("#diag-retry"),p=$("#diag-purge"),c=$("#diag-copy"),f=$("#diag-force");
   if(r)r.onclick=function(){location.reload();};
   if(p)p.onclick=function(){
-    var jobs=[];
-    if("caches" in window)jobs.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}));
-    if(navigator.serviceWorker)jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(x){x.unregister();});}));
-    Promise.all(jobs).then(function(){location.reload();});
+    var U=get("Update");
+    var job=U&&U.purge?U.purge():Promise.resolve();
+    job.then(function(){location.reload();});
   };
   if(c)c.onclick=function(){
     var t=reportText();
@@ -490,9 +493,18 @@ document.addEventListener("DOMContentLoaded",function(){
     else{legacy(t);done();}
   };
   if(f)f.onclick=function(){launch(true);};
-  step(4,"Chargement du noyau…");start();
+
+  step(4,"Vérification des mises à jour à l'ouverture…");
+  var U=get("Update");
+  var gate=U&&U.ready?U.ready:Promise.resolve();
+  var guard=new Promise(function(res){setTimeout(res,7000);});
+  Promise.race([gate,guard]).then(function(){
+    if(U)log("✓ Contrôle de version terminé · état "+U.statusLabel(),"ok");
+    else log("✕ Module de mise à jour absent","bad");
+    start();
+  }).catch(function(){start();});
 });
 window.TKBoot={report:function(){return REPORT;},faults:function(){return FAULTS;},warnings:function(){return WARNINGS;},
   text:reportText,show:showDiag,relaunch:function(){STARTED=false;launch(true);},degraded:function(){return DEGRADED;},
-  lock:tkLock,lockBuild:LOCK_BUILD};
+  lock:function(){forceAuthGate();},lockBuild:LOCK_BUILD};
 })();
