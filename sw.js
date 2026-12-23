@@ -1,15 +1,14 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   SERVICE WORKER — cache tk26-v18
+   SERVICE WORKER — cache tk26-v19
    · Network-first strict pour le code, les pages, le manifeste et les
      styles : aucune version antérieure ne peut être exécutée.
    · À l'installation, tous les caches antérieurs sont détruits.
    · Hors ligne : repli cache pour les assets, offline.html pour la
-     navigation. Emblèmes de marques, analyse photo, croquis VIN et
-     cascade : 100 % locaux, aucun réseau requis.
+     navigation. Emblèmes, analyse photo, croquis VIN et cascade : locaux.
    ══════════════════════════════════════════════════════════════════════ */
-var CACHE = "tk26-v18";
-var BUILD = "5.11.0";
+var CACHE = "tk26-v19";
+var BUILD = "5.12.0";
 var ASSETS = ["./", "./index.html", "./offline.html", "./manifest.json", "./css/style.css",
   "./js/boot.js", "./js/config.js", "./js/store.js", "./js/data.js", "./js/catalog-plus.js",
   "./js/tech.js", "./js/engine.js", "./js/fluids.js", "./js/specs.js", "./js/vin.js",
