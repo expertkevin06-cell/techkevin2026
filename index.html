@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/icons/icon.svg">
-<link rel="stylesheet" href="css/style.css?v=5.13.0">
+<link rel="stylesheet" href="css/style.css?v=5.14.0">
 </head>
 <body>
 <canvas id="sea" aria-hidden="true"></canvas>
@@ -22,7 +22,7 @@
   <div class="boot-mark">⚙</div>
   <div class="boot-name">Tech<span>Kevin2026</span></div>
   <div class="boot-bar"><i id="boot-fill"></i></div>
-  <div class="boot-step" id="boot-step">Chargement du noyau…</div>
+  <div class="boot-step" id="boot-step">Vérification des mises à jour…</div>
   <div class="boot-log" id="boot-log"></div>
 </div>
 
@@ -32,7 +32,7 @@
       <div class="diag-ico">🩺</div>
       <div>
         <h1>Auto-vérification du noyau</h1>
-        <p class="mut">Chargement des modules, contrats d'interface et corrélation inter-fichiers.</p>
+        <p class="mut">Mises à jour, chargement des modules, contrats d'interface et corrélation inter-fichiers.</p>
       </div>
       <div class="sp"></div>
       <span class="pill" id="diag-score">—</span>
@@ -52,21 +52,11 @@
 <div id="toasts"></div>
 
 <script>
-/* ══════════════════════════════════════════════════════════════════════
-   GARDE D'AUTHENTIFICATION — coquille (build 5.13.0)
-   Mot de passe exigé à CHAQUE connexion et à CHAQUE lancement
-   (navigateur, PWA, APK) : purge des sessions héritées, détection de
-   changement de build avec destruction SW/caches puis reload unique,
-   verrou immédiat au passage en arrière-plan / suspension / fermeture,
-   reload forcé sur reprise bfcache. Le verrou complet (heartbeat
-   anti-suspension) est réinstallé par js/boot.js.
-   ══════════════════════════════════════════════════════════════════════ */
+/* Filet de sécurité exécuté avant tout fichier : purge des sessions
+   héritées et armement du verrou, même si js/update.js ne se charge pas.
+   update.js reprend immédiatement la main et journalise les mises à jour. */
 (function () {
-  var BUILD = "5.13.0";
-  var KEY = "__tk_build";
-  var LOCK = "__tk_lock";
-  window.__TK_BUILD = BUILD;
-
+  window.__TK_BUILD = "5.14.0";
   function scrub() {
     try {
       var kill = ["tk26.ses", "tk26.rem", "tk_session_v1", "tk_remember_v1",
@@ -79,86 +69,26 @@
       for (i = 0; i < kill.length; i++) localStorage.removeItem(kill[i]);
     } catch (e) { }
   }
-  function lockNow() {
-    try { if (window.Session && Session.clear) Session.clear(); } catch (e) { }
-    try { if (window.Session && Session.lock) Session.lock(); } catch (e) { }
-    try { sessionStorage.setItem(LOCK, "1"); } catch (e) { }
-    try {
-      var dw = document.getElementById("dw"); if (dw) dw.remove();
-      var sc = document.getElementById("scrim"); if (sc) sc.hidden = true;
-    } catch (e) { }
-    try { if (window.App && App.invalidate) App.invalidate(); } catch (e) { }
-    try { if (window.App && App.route) App.route(); } catch (e) { }
-  }
-  function unlockFlag() { try { sessionStorage.removeItem(LOCK); } catch (e) { } }
-
   scrub();
   window.__TK_SCRUB = scrub;
-  window.__TK_LOCK = lockNow;
-
-  var prev = null;
-  try { prev = localStorage.getItem(KEY); } catch (e) { }
-  var mismatch = prev !== BUILD;
-  try { localStorage.setItem(KEY, BUILD); } catch (e) { }
-
-  function purgeSWAndCaches() {
-    var jobs = [];
-    if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
-      jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
-        return Promise.all(rs.map(function (r) { return r.unregister().catch(function () { }); }));
-      }).catch(function () { }));
-    }
-    if (window.caches && caches.keys) {
-      jobs.push(caches.keys().then(function (ks) {
-        return Promise.all(ks.map(function (k) { return caches.delete(k).catch(function () { }); }));
-      }).catch(function () { }));
-    }
-    return Promise.all(jobs);
+  try { sessionStorage.setItem("__tk_lock", "1"); } catch (e) { }
+  function fallbackLock() {
+    try { if (window.Session && Session.clear) Session.clear(); } catch (e) { }
+    scrub();
+    try { if (window.App && App.route) App.route(); } catch (e) { }
   }
-  function registerSW() {
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", function () {
-        navigator.serviceWorker.register("sw.js").catch(function () { });
-      });
-    }
-  }
-
-  if (mismatch) {
-    purgeSWAndCaches().then(function () {
-      var done = false;
-      try {
-        if (sessionStorage.getItem("__tk_rl") !== "1") {
-          sessionStorage.setItem("__tk_rl", "1");
-          done = true;
-          location.replace(location.href);
-        }
-      } catch (e) { }
-      if (!done) { try { sessionStorage.removeItem("__tk_rl"); } catch (e) { } unlockFlag(); registerSW(); }
-    });
-  } else {
-    try { sessionStorage.removeItem("__tk_rl"); } catch (e) { }
-    unlockFlag();
-    registerSW();
-  }
-
+  window.__TK_LOCK = fallbackLock;
   document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "hidden") lockNow(); else unlockFlag();
+    if (document.visibilityState === "hidden") fallbackLock();
   });
-  window.addEventListener("pagehide", function () { lockNow(); });
-  window.addEventListener("blur", function () {
-    setTimeout(function () { try { if (!document.hasFocus() && document.visibilityState === "hidden") lockNow(); } catch (e) { } }, 300);
-  });
-  document.addEventListener("freeze", function () { lockNow(); });
-  window.addEventListener("pageshow", function (e) {
-    if (e && e.persisted) { scrub(); setTimeout(function () { location.reload(); }, 0); }
-    else unlockFlag();
-  });
+  window.addEventListener("pagehide", fallbackLock);
 })();
 </script>
 
-<script src="js/boot.js?v=5.13.0"></script>
-<script src="js/photo.js?v=5.13.0"></script>
-<script src="js/vin.js?v=5.13.0"></script>
-<script src="js/badges.js?v=5.13.0"></script>
+<script src="js/update.js?v=5.14.0"></script>
+<script src="js/boot.js?v=5.14.0"></script>
+<script src="js/photo.js?v=5.14.0"></script>
+<script src="js/vin.js?v=5.14.0"></script>
+<script src="js/badges.js?v=5.14.0"></script>
 </body>
 </html>
