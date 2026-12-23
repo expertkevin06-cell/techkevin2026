@@ -1,16 +1,19 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   SERVICE WORKER — cache tk26-v20
-   · Network-first strict pour le code, les pages, le manifeste et les
-     styles : aucune version antérieure ne peut être exécutée.
+   SERVICE WORKER — cache tk26-v21
+   · Network-first strict pour le code, les pages, le manifeste, la
+     feuille de style et version.json : aucune version antérieure ne peut
+     être exécutée, la vérification de mise à jour à l'ouverture voit
+     toujours la version publiée.
    · À l'installation, tous les caches antérieurs sont détruits.
+   · Message "skip" → activation immédiate de la version en attente.
    · Hors ligne : repli cache pour les assets, offline.html pour la
-     navigation. Emblèmes, analyse photo, croquis VIN et cascade : locaux.
+     navigation. Emblèmes, photo, croquis VIN et cascade : 100 % locaux.
    ══════════════════════════════════════════════════════════════════════ */
-var CACHE = "tk26-v20";
-var BUILD = "5.13.0";
-var ASSETS = ["./", "./index.html", "./offline.html", "./manifest.json", "./css/style.css",
-  "./js/boot.js", "./js/config.js", "./js/store.js", "./js/data.js", "./js/catalog-plus.js",
+var CACHE = "tk26-v21";
+var BUILD = "5.14.0";
+var ASSETS = ["./", "./index.html", "./offline.html", "./manifest.json", "./version.json", "./css/style.css",
+  "./js/update.js", "./js/boot.js", "./js/config.js", "./js/store.js", "./js/data.js", "./js/catalog-plus.js",
   "./js/tech.js", "./js/engine.js", "./js/fluids.js", "./js/specs.js", "./js/vin.js",
   "./js/quick.js", "./js/photo.js", "./js/badges.js", "./js/auth.js", "./js/bus.js", "./js/io.js",
   "./js/sea.js", "./js/selftest.js", "./js/app.js", "./assets/icons/icon.svg"];
@@ -42,13 +45,17 @@ self.addEventListener("activate", function (e) {
 });
 
 self.addEventListener("message", function (e) {
-  if (e.data === "purge") {
+  var d = e.data;
+  if (d === "skip" || (d && d.type === "skip")) { self.skipWaiting(); return; }
+  if (d === "purge") {
     caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); });
+    return;
   }
-  if (e.data === "version") {
+  if (d === "version") {
     if (e.source) e.source.postMessage({ cache: CACHE, build: BUILD });
+    return;
   }
-  if (e.data === "lock") {
+  if (d === "lock") {
     self.clients.matchAll().then(function (cs) {
       cs.forEach(function (cl) { cl.postMessage({ lock: true, build: BUILD }); });
     });
