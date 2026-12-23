@@ -2,7 +2,7 @@
   "app": "TechKevin2026",
   "version": "5.14.0",
   "build": 5140,
-  "released": "2026-12-24",
+  "released": "2026-12-23",
   "core": [
     "js/update.js",
     "js/boot.js",
@@ -15,7 +15,7 @@
     "js/sea.js",
     "js/app.js"
   ],
-  "modules": [
+  "optional": [
     "js/catalog-plus.js",
     "js/tech.js",
     "js/fluids.js",
@@ -24,13 +24,15 @@
     "js/quick.js",
     "js/photo.js",
     "js/badges.js",
+    "js/vehicle.js",
     "js/bus.js",
     "js/selftest.js"
   ],
   "policy": {
     "updateOnLaunch": true,
     "passwordEveryLaunch": true,
-    "roles": ["admin", "tier"]
+    "roles": ["admin", "tier"],
+    "optionalModulesDegradeGracefully": true
   },
-  "notes": "Mise à jour vérifiée à chaque ouverture (navigateur, PWA, APK). Mot de passe administrateur ou tiers exigé à chaque lancement, session volatile, aucune mémorisation."
+  "notes": "Les modules optionnels absents n'interrompent jamais le démarrage : ils sont journalisés en information. La version distante est lue depuis version.json, ou à défaut depuis le marqueur de build de la coquille servie."
 }
