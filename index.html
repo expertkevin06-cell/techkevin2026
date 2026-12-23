@@ -7,12 +7,12 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="description" content="TechKevin2026 — banc de diagnostic expert 2018-2027 : motorisations réelles, DTC, TSB, campagnes, plans d'entretien 200 000 km, protocoles de remise en état, diagnostic photo, VIN, consignation HT et emblèmes de marques.">
+<meta name="description" content="TechKevin2026 — banc de diagnostic expert 2018-2027 : motorisations réelles, DTC, TSB, campagnes, plans d'entretien 200 000 km, protocoles de remise en état, diagnostic photo, VIN, consignation HT, emblèmes de marques.">
 <title>TechKevin2026 — Banc diagnostic expert</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/icons/icon.svg">
-<link rel="stylesheet" href="css/style.css?v=5.11.0">
+<link rel="stylesheet" href="css/style.css?v=5.12.0">
 </head>
 <body>
 <canvas id="sea" aria-hidden="true"></canvas>
@@ -53,17 +53,16 @@
 
 <script>
 /* ══════════════════════════════════════════════════════════════════════
-   GARDE D'AUTHENTIFICATION — coquille (build 5.11.0)
-   Mot de passe exigé à CHAQUE ouverture (navigateur, PWA, APK) :
-   purge des sessions héritées, détection de changement de build avec
-   destruction SW/caches puis reload unique, verrou immédiat au passage
-   en arrière-plan / suspension / fermeture, reload forcé sur bfcache.
-   Le verrou complet (heartbeat anti-suspension) est réinstallé par
-   js/boot.js, donc actif même si cette coquille est servie en version
-   antérieure.
+   GARDE D'AUTHENTIFICATION — coquille (build 5.12.0)
+   Mot de passe exigé à CHAQUE connexion et à CHAQUE lancement
+   (navigateur, PWA, APK) : purge des sessions héritées, détection de
+   changement de build avec destruction SW/caches puis reload unique,
+   verrou immédiat au passage en arrière-plan / suspension / fermeture,
+   reload forcé sur reprise bfcache. Le verrou complet (heartbeat
+   anti-suspension) est réinstallé par js/boot.js.
    ══════════════════════════════════════════════════════════════════════ */
 (function () {
-  var BUILD = "5.11.0";
+  var BUILD = "5.12.0";
   var KEY = "__tk_build";
   var LOCK = "__tk_lock";
   window.__TK_BUILD = BUILD;
@@ -157,9 +156,9 @@
 })();
 </script>
 
-<script src="js/boot.js?v=5.11.0"></script>
-<script src="js/photo.js?v=5.11.0"></script>
-<script src="js/vin.js?v=5.11.0"></script>
-<script src="js/badges.js?v=5.11.0"></script>
+<script src="js/boot.js?v=5.12.0"></script>
+<script src="js/photo.js?v=5.12.0"></script>
+<script src="js/vin.js?v=5.12.0"></script>
+<script src="js/badges.js?v=5.12.0"></script>
 </body>
 </html>
