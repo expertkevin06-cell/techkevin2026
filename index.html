@@ -53,7 +53,9 @@
 
 <script>
 /* Filet de sécurité exécuté avant tout fichier : purge des sessions
-   héritées et armement du verrou, même si js/update.js ne se charge pas. */
+   héritées et armement du verrou. Tous les modules, y compris les
+   enrichissements optionnels, sont chargés par js/boot.js qui tolère
+   leur absence : aucun script n'est référencé en dur ici. */
 (function () {
   window.__TK_BUILD = "5.14.0";
   function scrub() {
@@ -86,9 +88,5 @@
 
 <script src="js/update.js?v=5.14.0"></script>
 <script src="js/boot.js?v=5.14.0"></script>
-<script src="js/photo.js?v=5.14.0"></script>
-<script src="js/vin.js?v=5.14.0"></script>
-<script src="js/badges.js?v=5.14.0"></script>
-<script src="js/vehicle.js?v=5.14.0"></script>
 </body>
 </html>
