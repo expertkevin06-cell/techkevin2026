@@ -35,6 +35,19 @@ function guardInstall(){
   if(tier()){toast("🔒 Mode consultation : installation de l'application interdite","bad");return false;}
   return true;
 }
+function doLogout(){
+  try{Auth.logout();}catch(e){}
+  try{Auth.forget();}catch(e){}
+  try{if(window.__TK_SCRUB)__TK_SCRUB();}catch(e){}
+  try{if(Session.lock)Session.lock();}catch(e){}
+  try{sessionStorage.setItem("__tk_lock","1");}catch(e){}
+  var dw=$("#dw");if(dw)dw.remove();
+  var sc=$("#scrim");if(sc)sc.hidden=true;
+  App.selIds=[];App.plan=null;App.invalidate();
+  location.hash="";
+  App.route();
+  toast("🔓 Déconnecté — mot de passe requis à la prochaine ouverture","ok");
+}
 
 var App={
   sel:{brand:"",model:"",year:"",fam:"",hp:""},
@@ -81,7 +94,7 @@ var App={
       '<button class="btn" data-a="recover">↻ Réessayer l\'affichage</button>'+
       '<button class="btn ghost" data-a="nav" data-v="faults">⚠ Liste des pannes</button>'+
       '<button class="btn ghost" data-a="purge">🧹 Purger cache + SW</button>'+
-      '<button class="btn ghost" data-a="logout">Quitter la session</button></div>'+
+      '<button class="btn bad" data-a="logout">⎋ Se déconnecter</button></div>'+
       '<p class="mut" style="margin-top:.8rem">La base reste intacte. Si l\'incident persiste, purgez le cache puis rechargez.</p></div></main>';
     toast("Incident : "+msg,"bad");
   },
@@ -94,7 +107,7 @@ var App={
       m.forEach(function(x){
         if(x.type==="req"&&admin())toast("🔔 Demande d'accès : "+(x.name||"")+" ("+x.ref+")","warn");
         if(x.type==="dec"&&x.status==="revoked"&&Session.get()&&Session.get().code===x.code){
-          Auth.logout();toast("🚫 Accès révoqué","bad");self.route();
+          doLogout();toast("🚫 Accès révoqué","bad");
         }
       });
       if(admin()&&self.view==="admin")self.renderAdminBody();
@@ -123,14 +136,16 @@ var App={
     function A(v){return self.view===v?"on":"";}
     $("#app").hidden=false;
     $("#app").innerHTML=
-    '<header class="top"><div class="brand"><i>⚙</i>Tech<span>Kevin2026</span></div>'+
-    '<span class="pill '+(role==="admin"?"admin":"tier")+'">'+(role==="admin"?"ADMIN · accès total & persistance":"TIERS · consultation stricte")+'</span>'+
+    '<header class="top" style="position:sticky;top:0;z-index:70;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)">'+
+    '<div class="brand"><i>⚙</i>Tech<span>Kevin2026</span></div>'+
+    '<span class="pill '+(role==="admin"?"admin":"tier")+'">'+(role==="admin"?"ADMIN":"TIERS")+'</span>'+
     '<span class="pill" data-net></span><span class="pill">'+nf(st.total)+' fiches</span><div class="sp"></div>'+
     (admin()?'<button class="btn sm warn" data-a="batch">⚡ Lot 20 000</button>':'')+
     (!isT?'<button class="btn sm ghost" data-a="install">📥 Installer</button>':'')+
     '<button class="btn sm ghost" data-a="share">🔗 Partager</button>'+
-    '<button class="btn sm ghost" data-a="logout">Quitter</button></header>'+
-    (isT?'<div class="row" style="padding:.45rem .9rem;background:#33101588;border-bottom:1px solid #7a1f28;font-size:.78rem;color:#ffb9c0">🔒 Session consultation : lecture à l\'écran uniquement. Aucun import, export, copie, téléchargement, installation ni enregistrement local de la base.</div>':'')+
+    '<button class="btn sm bad" data-a="logout" title="Se déconnecter (administrateur ou tiers)" style="margin-left:.3rem;white-space:nowrap">⎋ Se déconnecter</button>'+
+    '</header>'+
+    (isT?'<div class="row" style="padding:.45rem .9rem;background:#33101588;border-bottom:1px solid #7a1f28;font-size:.78rem;color:#ffb9c0">🔒 Session consultation : lecture à l\'écran uniquement. Aucun import, export, copie, téléchargement, installation ni enregistrement local de la base. Déconnexion en haut à droite.</div>':'')+
     '<nav class="nav">'+
     '<button data-a="nav" data-v="bench" class="'+A("bench")+'">🎛 Banc</button>'+
     '<button data-a="nav" data-v="faults" class="'+A("faults")+'">⚠ Pannes<span class="cnt">'+nf(st.total)+'</span></button>'+
@@ -142,12 +157,6 @@ var App={
     this.net();this.bind();
   },
 
-  /* ─────────── ÉCRAN DE CONNEXION ───────────
-     Le champ de mot de passe est TOUJOURS tapable (pas de readonly : le
-     clavier logiciel de l'APK / WebView doit s'ouvrir au premier tap),
-     toujours vide au rendu, toujours masqué (type password), autofill et
-     gestionnaires de mots de passe neutralisés (champs leurres + vidages).
-     La soumission exige une frappe manuelle détectée. */
   login:function(){
     var self=this,app=$("#app");
     function rn(){return "f"+Math.random().toString(36).slice(2,9);}
@@ -163,7 +172,7 @@ var App={
     nf(DATA.BRANDS.length)+' marques · '+nf(DATA.MODELS.length)+' modèles · '+nf(DATA.ENGINES.length)+' motorisations réelles</p>'+
     '<div class="row" style="justify-content:center;margin-top:.6rem">'+regs+'</div></div>'+
     '<div class="card" style="border-color:#7a5a12"><div class="row"><span class="pill admin">🔐 Authentification obligatoire</span></div>'+
-    '<p class="mut" style="margin-top:.4rem">Le mot de passe est exigé <b>à chaque lancement</b>, sur tous les navigateurs et dans l\'APK. Aucune session n\'est mémorisée, le champ reste vide et masqué, et le remplissage automatique est désactivé : la saisie manuelle est requise.</p></div>'+
+    '<p class="mut" style="margin-top:.4rem">Le mot de passe est exigé <b>à chaque connexion et à chaque lancement</b> (navigateur, PWA, APK). Aucune session n\'est mémorisée, le champ reste vide et masqué, le remplissage automatique est désactivé : la saisie manuelle est requise. Une fois connecté, le bouton <b>⎋ Se déconnecter</b> est disponible en haut à droite pour admin comme pour tiers.</p></div>'+
     '<div class="card"><h2>🔑 Administrateur</h2><p class="mut">Accès total : lots 20 000, import, exports, réglages, gestion des tiers. La base massive est sauvegardée localement sur cet appareil.</p>'+
     '<label>Mot de passe administrateur</label><input id="ap" type="password" name="'+rn()+'" autocomplete="off" placeholder="Saisir le mot de passe" spellcheck="false" inputmode="text">'+
     '<button class="btn blk" id="la" style="margin-top:.6rem">Ouvrir la session administrateur</button><div id="ea"></div></div>'+
@@ -207,6 +216,7 @@ var App={
     function enter(ok,box,okMsg){
       if(!ok){box.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Mot de passe ou code incorrect.</div>';return;}
       if(!Session.get()){box.innerHTML='<div class="mut" style="color:var(--red);margin-top:.4rem">Session refusée. Réessayez.</div>';return;}
+      try{sessionStorage.removeItem("__tk_lock");}catch(e){}
       box.innerHTML='<div class="mut" style="color:var(--teal);margin-top:.4rem">✓ '+okMsg+' — ouverture…</div>';
       nav("#/bench");
       setTimeout(function(){if(!document.querySelector("#app .top"))self.route();},120);
@@ -297,7 +307,7 @@ var App={
       return '<span class="tag" style="border-color:'+(a.ok?"#12e3b2":"var(--line2)")+';color:'+(a.ok?"#12e3b2":"var(--mut)")+'">'+
       (a.ok?"✓":"○")+' '+a.n+(a.v?" · "+esc(a.v):"")+'</span>';
     }).join("");
-    var tiers=[[100,"Moteur exact"],[85,"Famille moteur"],[80,"Code moteur"],[60,"Modèle"],[45,"Marque"],[30,"Technologie"]];
+    var tiers=[[100,"Moteur exact"],[85,"Famille moteur"],[80:"Code moteur"],[60,"Modèle"],[45,"Marque"],[30,"Technologie"]];
     var bars=tiers.map(function(t){
       var n=f.tier[t[0]]||0;if(!n)return "";
       var pct=cards.length?Math.round(n/cards.length*100):0;
@@ -760,7 +770,7 @@ var App={
     if(this.adminTab==="tiers"){
       var reqs=Auth.requests(),tiers=Auth.tiers();
       el.innerHTML='<div class="card"><h2>👥 Demandes d\'accès ('+reqs.length+')</h2>'+
-      '<p class="mut">Un tiers accède en consultation stricte avec le mot de passe partagé ou un code nominatif : lecture seule, aucune extraction, aucune persistance, mot de passe redemandé à chaque lancement.</p>'+
+      '<p class="mut">Un tiers accède en consultation stricte avec le mot de passe partagé ou un code nominatif : lecture seule, aucune extraction, aucune persistance, mot de passe redemandé à chaque connexion.</p>'+
       (reqs.length?'<div class="scroll" style="margin-top:.5rem"><table><thead><tr><th>Réf</th><th>Nom</th><th>Usage</th><th>Statut</th><th>Action</th></tr></thead><tbody>'+
       reqs.map(function(r){
         var badge=r.status==="granted"?'<span class="tag g">accordé</span>':r.status==="denied"?'<span class="tag r">refusé</span>':'<span class="tag a">en attente</span>';
@@ -793,7 +803,7 @@ var App={
       '<div class="card stat" style="margin:0"><b>'+(ss.persistent?"active":"mémoire")+'</b><span>Persistance base</span></div></div>'+
       '<div class="row" style="margin-top:.7rem"><button class="btn ghost sm" data-a="free-space">🧹 Libérer de l\'espace disque</button></div></div>'+
       '<div class="card"><h2>🔐 Session & identifiants</h2>'+
-      '<p class="mut">Identifiant administrateur exigé à chaque lancement, saisi manuellement, jamais affiché ni stocké en clair. Administrateur : accès total et persistance de la base. Tiers : consultation stricte, codes nominatifs révocables.</p>'+
+      '<p class="mut">Identifiant exigé à chaque connexion et lancement, saisi manuellement, jamais affiché ni stocké en clair. Administrateur : accès total et persistance de la base. Tiers : consultation stricte, codes nominatifs révocables. Déconnexion en haut à droite.</p>'+
       '<button class="btn ghost" data-a="forget" style="margin-top:.6rem">Effacer toute mémorisation résiduelle</button></div>';
       return;
     }
@@ -867,7 +877,7 @@ var App={
     '<div class="card stat" style="margin:0"><b>'+nf(Engine.stats().total)+'</b><span>Fiches</span></div>'+
     '<div class="card stat" style="margin:0"><b>'+nf(DATA.ENGINES.length)+'</b><span>Motorisations</span></div>'+
     '<div class="card stat" style="margin:0"><b>'+nf(Object.keys(DATA.DTC).length)+'</b><span>Codes DTC</span></div></div>'+
-    '<p class="mut" style="margin-top:.5rem">Rôle : '+(Session.role()||"aucun")+' · session : volatile (identifiant à chaque lancement) · persistance base : '+(ss.persistent?"active (admin)":"désactivée")+' · IndexedDB base massive : '+(IDB.gated("cards")?"verrouillée (tiers)":(IDB.available()?"active":"indisponible"))+' · build '+ (window.__TK_BUILD||CONFIG.VERSION) +'</p></div>';
+    '<p class="mut" style="margin-top:.5rem">Rôle : '+(Session.role()||"aucun")+' · session : volatile (identifiant à chaque connexion/lancement) · persistance base : '+(ss.persistent?"active (admin)":"désactivée")+' · IndexedDB base massive : '+(IDB.gated("cards")?"verrouillée (tiers)":(IDB.available()?"active":"indisponible"))+' · build '+ (window.__TK_BUILD||CONFIG.VERSION) +'</p></div>';
   },
 
   bind:function(){
@@ -1071,7 +1081,7 @@ document.addEventListener("click",function(e){
   if(a==="view-del"){S.delView(+($("#view-pick")||{value:0}).value);return;}
 
   if(a==="nav"){nav("#/"+el.getAttribute("data-v"));return;}
-  if(a==="logout"){Auth.logout();S.selIds=[];S.invalidate();location.hash="";S.route();toast("Session fermée");return;}
+  if(a==="logout"){doLogout();return;}
   if(a==="install"){
     if(!guardInstall())return;
     if(S.deferred){S.deferred.prompt();S.deferred.userChoice.then(function(r){toast(r.outcome==="accepted"?"📥 Installation lancée":"Installation annulée");S.deferred=null;});}
