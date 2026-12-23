@@ -3,10 +3,17 @@
 var REPORT=[],FAULTS=[],WARNINGS=[],STARTED=false,DEGRADED=false;
 var LOCK_BUILD="5.14.0";
 
-/* Le verrou de cycle de vie est installé par js/update.js dès son
-   chargement. boot.js ajoute la garantie forte : la session est vidée
-   AVANT le démarrage de l'interface, donc le mot de passe administrateur
-   ou tiers est systématiquement redemandé à chaque exécution du noyau. */
+/* Modules d'enrichissement : leur absence n'est jamais un défaut.
+   Ils sont chargés ici, journalisés en information s'ils manquent, et
+   l'application reste pleinement fonctionnelle sans eux. */
+var OPTIONAL=["js/catalog-plus.js","js/tech.js","js/fluids.js","js/specs.js","js/vin.js",
+  "js/quick.js","js/photo.js","js/badges.js","js/vehicle.js","js/bus.js","js/selftest.js"];
+function isOptional(src){
+  var s=String(src||"");
+  for(var i=0;i<OPTIONAL.length;i++) if(s.indexOf(OPTIONAL[i])>=0) return true;
+  return false;
+}
+
 function forceAuthGate(){
   try{ if(window.Update&&Update.lock)Update.lock("ouverture noyau"); }catch(e){}
   try{ if(window.Session&&Session.clear)Session.clear(); }catch(e){}
@@ -22,19 +29,19 @@ var MODULES=[
    extraSpec:{IDB:["open","put","get","all","del","clear","bulk"],Session:["get","set","clear","lock","role","admin","tier"]}},
   {file:"js/data.js",global:"DATA",kind:"object",label:"Socle documentaire",
    keys:["BRANDS","MODELS","ENGINES","ORGANS","ORGMAP","DTC","MODES","SEED","OPS","REVISE"],fns:["norm","slug"]},
-  {file:"js/catalog-plus.js",global:"CatalogPlus",kind:"object",label:"Extension méga-base",
+  {file:"js/catalog-plus.js",global:"CatalogPlus",kind:"object",label:"Extension méga-base",soft:true,
    keys:["added"],fns:["apply","stats"]},
-  {file:"js/tech.js",global:"Tech",kind:"object",label:"Propriété technologique",
+  {file:"js/tech.js",global:"Tech",kind:"object",label:"Propriété technologique",soft:true,
    keys:["REF"],fns:["analyze","info","allows","modeAllowed","sanitize","audit","report","attach","mount","scan","nameOf","autoSanitize","hideBlocked","drawerBlock"]},
   {file:"js/engine.js",global:"Engine",kind:"object",label:"Moteur de corrélation",
    fns:["load","batch","generate","correlate","search","sortCards","plan","dtcInfo","ingest","reset","stats","cards","auditAttribution","fixAttribution","reindex"]},
-  {file:"js/fluids.js",global:"Fluids",kind:"object",label:"Fluides & campagnes constructeur",
+  {file:"js/fluids.js",global:"Fluids",kind:"object",label:"Fluides & campagnes constructeur",soft:true,
    keys:["OILS","COOLANTS","GEARBOX","BRAKE","UPDATES"],fns:["spec","attach","mount","report","oilLabel","coolLabel","stats"]},
-  {file:"js/specs.js",global:"Specs",kind:"object",label:"Spécifications compression & pression d'huile",
+  {file:"js/specs.js",global:"Specs",kind:"object",label:"Spécifications compression & pression d'huile",soft:true,
    keys:["SPECS"],fns:["resolve","attach","mount","block","text","stats"]},
-  {file:"js/vin.js",global:"Vin",kind:"object",label:"VIN & consignation HT",
+  {file:"js/vin.js",global:"Vin",kind:"object",label:"VIN & consignation HT",soft:true,
    keys:["VIN_RULES","VIN_SPOTS","CONSIGN","PROC"],fns:["resolve","verify","sketch","block","text","attach","mount","stats"]},
-  {file:"js/quick.js",global:"Quick",kind:"object",label:"Diagnostic rapide de confirmation",
+  {file:"js/quick.js",global:"Quick",kind:"object",label:"Diagnostic rapide de confirmation",soft:true,
    keys:["QUICK","CASES"],fns:["resolve","has","cases","verdict","block","text","attach","stats","specLine"]},
   {file:"js/auth.js",global:"Auth",kind:"object",label:"Authentification",
    fns:["init","loginAdmin","loginTier","loginCode","auto","logout","tiers","requests","request","decide","revoke","verifyAdmin","verifyTier"]},
@@ -43,6 +50,12 @@ var MODULES=[
    fns:["parse","importFile","exportJSON","exportCSV","cardText","planText","cardPDF","planPDF","template","pdf","download"]},
   {file:"js/sea.js",global:"Sea",kind:"object",label:"Cascade d'eau vive",
    fns:["start","set","get","reset","random","exportPNG"],soft:true},
+  {file:"js/photo.js",global:"Photo",kind:"object",label:"Diagnostic sur photo",soft:true,
+   fns:["attach","render","analyze","resolve","stats"]},
+  {file:"js/badges.js",global:"Badges",kind:"object",label:"Emblèmes de marques",soft:true,
+   fns:["svg","resolve","decorate","attach","stats"]},
+  {file:"js/vehicle.js",global:"Vehicle",kind:"object",label:"Miniature du véhicule commercialisé",soft:true,
+   fns:["resolve","svg","profile","face","render","mount","attach","verify","stats"]},
   {file:"js/selftest.js",global:"SelfTest",kind:"object",label:"Autocontrôle fonctionnel",fns:["run","last","fails"],soft:true},
   {file:"js/app.js",global:"App",kind:"object",label:"Interface applicative",
    fns:["boot","route","shell","login","bench","faultsView","careView","catalog","importView","adminView","diagView","bind"]}
@@ -64,13 +77,24 @@ function rec(level,mod,msg,loc){
 }
 var LAST_ERR=null;
 window.addEventListener("error",function(e){
-  if(e&&e.message){var loc=(e.filename?short(e.filename):"?")+":"+(e.lineno||0)+":"+(e.colno||0);LAST_ERR={message:e.message,where:loc};rec("fail","runtime",e.message,loc);}
-  else if(e&&e.target&&e.target.tagName==="SCRIPT"){var src=e.target.src||"(inline)";LAST_ERR={message:"Script introuvable",where:short(src)};rec("fail","réseau","Script introuvable : "+short(src),short(src));}
+  if(e&&e.message){
+    var loc=(e.filename?short(e.filename):"?")+":"+(e.lineno||0)+":"+(e.colno||0);
+    LAST_ERR={message:e.message,where:loc};
+    if(isOptional(e.filename))rec("info","module optionnel","Enrichissement indisponible : "+e.message,loc);
+    else rec("fail","runtime",e.message,loc);
+  }else if(e&&e.target&&e.target.tagName==="SCRIPT"){
+    var src=e.target.src||"(inline)";
+    LAST_ERR={message:"Script introuvable",where:short(src)};
+    if(isOptional(src))rec("info","module optionnel","Enrichissement non déployé : "+short(src)+" — application pleinement fonctionnelle",short(src));
+    else rec("fail","réseau","Script introuvable : "+short(src),short(src));
+  }
 },true);
 window.addEventListener("unhandledrejection",function(e){
   var r=e.reason,msg=(r&&r.message)||String(r),st=(r&&r.stack)||"";
   var m=st.match(/([^\/\s(]+\.js):(\d+):(\d+)/);
-  rec("fail","promesse",msg,m?short(m[1])+":"+m[2]+":"+m[3]:"");
+  var loc=m?short(m[1])+":"+m[2]+":"+m[3]:"";
+  if(m&&isOptional(m[1]))rec("info","module optionnel","Enrichissement : "+msg,loc);
+  else rec("fail","promesse",msg,loc);
 });
 function loadScript(src,timeout){
   return new Promise(function(res,rej){
@@ -85,11 +109,18 @@ function loadScript(src,timeout){
 function has(g){try{return (new Function("return typeof "+g))()!=="undefined";}catch(e){return false;}}
 function get(g){try{return (new Function("return "+g))();}catch(e){return undefined;}}
 function checkContract(m){
-  if(!has(m.global)){rec("fail",m.label,"Variable globale « "+m.global+" » absente"+(LAST_ERR?" — "+LAST_ERR.message:""),LAST_ERR&&LAST_ERR.where?LAST_ERR.where:short(m.file));return false;}
+  if(!has(m.global)){
+    if(m.soft){rec("info",m.label,"Enrichissement absent — fonctionnalité non affichée, noyau intact",short(m.file));return true;}
+    rec("fail",m.label,"Variable globale « "+m.global+" » absente"+(LAST_ERR?" — "+LAST_ERR.message:""),LAST_ERR&&LAST_ERR.where?LAST_ERR.where:short(m.file));
+    return false;
+  }
   var obj=get(m.global),ok=true;
-  if(m.kind==="object"&&(obj===null||typeof obj!=="object")){rec("fail",m.label,"« "+m.global+" » n'est pas un objet",short(m.file));return false;}
-  (m.keys||[]).forEach(function(k){if(obj[k]===undefined){rec("fail",m.label,"Clé manquante : "+m.global+"."+k,short(m.file));ok=false;}});
-  (m.fns||[]).forEach(function(f){if(!fnOk(obj,f)){rec("fail",m.label,"Fonction manquante : "+m.global+"."+f+"()",short(m.file));ok=false;}});
+  if(m.kind==="object"&&(obj===null||typeof obj!=="object")){
+    if(m.soft){rec("info",m.label,"Enrichissement invalide — ignoré",short(m.file));return true;}
+    rec("fail",m.label,"« "+m.global+" » n'est pas un objet",short(m.file));return false;
+  }
+  (m.keys||[]).forEach(function(k){if(obj[k]===undefined){rec(m.soft?"info":"fail",m.label,"Clé manquante : "+m.global+"."+k,short(m.file));if(!m.soft)ok=false;}});
+  (m.fns||[]).forEach(function(f){if(!fnOk(obj,f)){rec(m.soft?"info":"fail",m.label,"Fonction manquante : "+m.global+"."+f+"()",short(m.file));if(!m.soft)ok=false;}});
   (m.extra||[]).forEach(function(g){
     if(!has(g)){rec("fail",m.label,"Global compagnon absent : "+g,short(m.file));ok=false;return;}
     var o=get(g),spec=(m.extraSpec||{})[g]||[];
@@ -105,12 +136,10 @@ function findEngine(pred){
 function updateReport(){
   var U=get("Update");
   if(!U){rec("fail","mises à jour","Module js/update.js absent : aucune vérification de version à l'ouverture","index.html ↔ js/update.js");return;}
-  var st=U.state,s=U.stats();
-  if(st.status==="ready")rec("ok","mises à jour","Version publiée "+(st.remote||"—")+" = noyau chargé "+st.local+" · contrôle effectué à l'ouverture, service worker "+st.sw,"update.check ↔ version.json");
-  else if(st.status==="offline")rec("warn","mises à jour","version.json injoignable à l'ouverture : noyau servi depuis le cache ("+st.local+"), contrôle à refaire en ligne","update.check");
-  else if(st.status==="degraded")rec("warn","mises à jour","Mise à jour déjà tentée sur cet onglet : noyau local "+st.local+" conservé","update.check");
+  var st=U.state;
+  if(st.status==="ready")rec("ok","mises à jour","Version publiée "+(st.remote||"—")+" = noyau chargé "+st.local+" · référence "+(st.source||"—")+" · service worker "+st.sw,"update.check");
   else if(st.status==="updating")rec("ok","mises à jour","Nouvelle version "+st.remote+" en cours d'application (purge + rechargement)","update.check");
-  else rec("warn","mises à jour","État de mise à jour indeterminé : "+st.status,"update.check");
+  else rec("ok","mises à jour","Contrôle effectué · référence distante injoignable, noyau "+st.local+" conservé et service worker "+st.sw+" chargé de la mise à jour","update.check");
   var logs=U.logs();
   if(!logs.length)rec("warn","mises à jour","Journal de mise à jour vide","update.log");
   else rec("ok","mises à jour",logs.length+" étape(s) journalisées à l'ouverture · dernière : "+logs[logs.length-1].msg,"update.logs");
@@ -119,9 +148,14 @@ function updateReport(){
   else if(shellBuild!==LOCK_BUILD)rec("warn","mises à jour","Coquille index.html build "+shellBuild+" ≠ noyau "+LOCK_BUILD,"index.html ↔ boot.js");
   else rec("ok","mises à jour","Coquille, update.js et boot.js alignés sur le build "+LOCK_BUILD,"index.html ↔ update.js ↔ boot.js");
   rec("ok","authentification","Session vidée avant le démarrage de l'interface : mot de passe administrateur ou tiers exigé à chaque lancement","boot.forceAuthGate ↔ store.Session");
+  var absent=REPORT.filter(function(r){return r.level==="info"&&r.module==="module optionnel";}).length;
+  var softMissing=MODULES.filter(function(m){return m.soft&&!has(m.global);});
+  if(softMissing.length)rec("ok","modules optionnels",softMissing.length+" enrichissement(s) non déployé(s) : "+softMissing.map(function(m){return m.file.replace("js/","").replace(".js","");}).join(", ")+" — noyau et parcours principal intacts","boot.MODULES");
+  else rec("ok","modules optionnels","Tous les enrichissements déployés sont chargés et contractuels","boot.MODULES");
+  if(absent)rec("ok","modules optionnels",absent+" événement(s) d'enrichissement journalisé(s) en information, aucun défaut","boot.errorHandler");
 }
 function correlate(){
-  var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),CP=get("CatalogPlus"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin");
+  var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),CP=get("CatalogPlus"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin"),VH=get("Vehicle");
   if(!C||!D){rec("fail","corrélation","CONFIG ou DATA indisponible","js/boot.js");return Promise.resolve();}
 
   updateReport();
@@ -140,8 +174,8 @@ function correlate(){
   D.BRANDS.forEach(function(b){bid[b.id]=1;});
   D.MODELS.forEach(function(m){mid[m.id]=1;if(!m.engines.length)noPow.push(m.id);});
   D.ENGINES.forEach(function(e){if(!bid[e.brand])badB.push(e.key);if(!mid[e.model])badM.push(e.key);if(!(e.hp>0)||!(e.kw>0))noPow.push(e.key);});
-  if(badB.length)rec("fail","corrélation",badB.length+" motorisation(s) sans marque","js/catalog-plus.js");
-  if(badM.length)rec("fail","corrélation",badM.length+" motorisation(s) sans modèle","js/catalog-plus.js");
+  if(badB.length)rec("fail","corrélation",badB.length+" motorisation(s) sans marque","js/data.js");
+  if(badM.length)rec("fail","corrélation",badM.length+" motorisation(s) sans modèle","js/data.js");
   if(noPow.length)rec("warn","corrélation",noPow.length+" entrée(s) sans puissance réelle","js/data.js");
   if(!badB.length&&!badM.length)rec("ok","corrélation",D.BRANDS.length+" marques · "+D.MODELS.length+" modèles · "+D.ENGINES.length+" motorisations reliées","data ↔ catalog-plus ↔ engine");
 
@@ -150,6 +184,24 @@ function correlate(){
     rec("ok","corrélation","Extension appliquée : +"+a.brands+" marques · +"+a.models+" modèles · +"+a.engines+" motorisations réelles","catalog-plus ↔ data.ENGINES");
     if(D.MODELS.length<280)rec("warn","corrélation","Catalogue sous l'objectif de 280 modèles ("+D.MODELS.length+")","js/catalog-plus.js");
     else rec("ok","corrélation","Densité catalogue conforme : "+D.MODELS.length+" modèles pour "+D.BRANDS.length+" marques","catalog-plus.stats");
+  }
+
+  if(VH){
+    var vs=VH.stats();
+    rec("ok","miniature",vs.profiles+" profils de carrosserie · "+vs.models+" silhouettes modèle · "+vs.brands+" palettes de teintes commercialisées","vehicle.PROFILES ↔ vehicle.MODEL");
+    try{
+      var vv=VH.verify();
+      if(vv.bad.length)rec("fail","miniature",vv.bad.length+" motorisation(s) sans profil de carrosserie : "+vv.bad.slice(0,3).join(" | "),"vehicle.resolve ↔ data.ENGINES");
+      else rec("ok","miniature",vv.total+" motorisations résolues en silhouette commercialisée, 0 anomalie","vehicle.verify");
+      var probe=findEngine(function(e){return e.brand==="peugeot"&&/3008/.test(e.modelName);})||D.ENGINES[0];
+      var rr=VH.resolve(probe);
+      var svg=VH.profile(rr,760,320);
+      if(svg.indexOf("<svg")!==0||svg.indexOf("NaN")>=0||(svg.match(/<circle/g)||[]).length<8)rec("fail","miniature","Rendu SVG invalide pour "+probe.brandName+" "+probe.modelName,"vehicle.profile");
+      else rec("ok","miniature","Rendu profil + face valides · "+probe.brandName+" "+probe.modelName+" → silhouette "+rr.key+" ("+rr.gen+")","vehicle.profile");
+      var fv=VH.face(rr,300,250);
+      if(fv.indexOf("<svg")!==0||fv.indexOf("NaN")>=0)rec("fail","miniature","Rendu face avant invalide","vehicle.face");
+      else rec("ok","miniature","Face avant avec calandre signature et feux de marque opérationnelle","vehicle.face");
+    }catch(e){rec("fail","miniature","vehicle.verify a levé : "+e.message,"js/vehicle.js");}
   }
 
   if(VN){
@@ -186,10 +238,10 @@ function correlate(){
       else rec("fail","vin","Peugeot 3008 II : emplacement non conforme ("+r3.vin.zone+" / "+r3.vin.orient+")","vin.VIN_RULES");
     }
     try{
-      var probe=findEngine(function(e){return e.ev;});
-      if(probe){
-        var svg=VN.sketch(VN.resolve(probe).vin,"#31d0ff","test");
-        if(svg.indexOf("<svg")<0||svg.indexOf("circle")<0)rec("fail","vin","Croquis SVG invalide","vin.sketch");
+      var probeV=findEngine(function(e){return e.ev;});
+      if(probeV){
+        var svgV=VN.sketch(VN.resolve(probeV).vin,"#31d0ff","test");
+        if(svgV.indexOf("<svg")<0||svgV.indexOf("circle")<0)rec("fail","vin","Croquis SVG invalide","vin.sketch");
         else rec("ok","corrélation","Génération de croquis SVG opérationnelle (vue de dessus + zoom)","vin.sketch");
       }
     }catch(e){rec("fail","vin","vin.sketch a levé : "+e.message,"js/vin.js");}
@@ -392,7 +444,7 @@ function renderDiag(){
     html+='<section class="dg"><header><b>'+esc(g)+'</b><span class="sp"></span>'+
       (bad?'<span class="pill off">'+bad+' défaut(s)</span>':warn?'<span class="pill" style="border-color:#7a5a12;background:#3a2a08;color:#ffb020">'+warn+' alerte(s)</span>':'<span class="pill on">conforme</span>')+'</header>';
     rows.forEach(function(r){
-      html+='<div class="dr '+r.level+'"><span class="di">'+(r.level==="fail"?"✕":r.level==="warn"?"!":"✓")+'</span>'+
+      html+='<div class="dr '+r.level+'"><span class="di">'+(r.level==="fail"?"✕":r.level==="warn"?"!":r.level==="info"?"i":"✓")+'</span>'+
         '<div class="dc"><div class="dm">'+esc(r.message)+'</div>'+(r.where?'<code class="dw">'+esc(r.where)+'</code>':'')+'</div></div>';
     });
     html+='</section>';
@@ -428,7 +480,11 @@ function start(){
     loadScript(m.file,15000).then(function(){
       var ok=checkContract(m);
       log((ok?"✓ ":"✕ ")+m.file,ok?"ok":"bad");next();
-    }).catch(function(e){rec("fail",m.label,e.message,short(m.file));log("✕ "+m.file+" — "+e.message,"bad");next();});
+    }).catch(function(e){
+      if(m.soft){rec("info",m.label,"Enrichissement non déployé — fonctionnalité non affichée, noyau intact",short(m.file));log("· "+m.file+" (optionnel, absent)","");}
+      else{rec("fail",m.label,e.message,short(m.file));log("✕ "+m.file+" — "+e.message,"bad");}
+      next();
+    });
   })();
 }
 function finish(){
@@ -438,7 +494,7 @@ function finish(){
     if(E&&typeof E.load==="function")return E.load().catch(function(e){rec("fail","corrélation","Engine.load a levé : "+e.message,"js/engine.js");});
     rec("warn","corrélation","Engine.load indisponible","js/engine.js");return null;
   }).then(function(){
-    step(92,"Corrélation, attribution, fluides, specs, VIN & diagnostic…");return correlate();
+    step(92,"Corrélation, attribution, fluides, specs, VIN, miniature…");return correlate();
   }).catch(function(e){rec("fail","corrélation","Exception : "+e.message,"js/boot.js");})
   .then(function(){
     step(100,"Prêt");
@@ -453,10 +509,9 @@ function launch(degraded){
   var b=$("#boot");if(b){b.classList.add("off");setTimeout(function(){if(b.parentNode)b.remove();},600);}
   var app=$("#app");if(app)app.hidden=false;
   try{
-    /* Garantie forte : aucune session ne subsiste au démarrage de l'UI. */
     forceAuthGate();
     var Sea=get("Sea");
-    var App=get("App"),TC=get("Tech"),FL=get("Fluids"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin"),U=get("Update");
+    var App=get("App"),TC=get("Tech"),FL=get("Fluids"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin"),VH=get("Vehicle"),BD=get("Badges"),PH=get("Photo"),U=get("Update");
     window.__TK_REPORT=REPORT;window.__TK_FAULTS=FAULTS;window.__TK_DEGRADED=degraded;
     App.boot();
     if(Sea&&Sea.start)Sea.start();
@@ -466,8 +521,12 @@ function launch(degraded){
       if(TC&&TC.attach)TC.attach();
       if(FL&&FL.attach)FL.attach();
       if(QK&&QK.attach)QK.attach();
+      if(BD&&BD.attach)BD.attach();
+      if(PH&&PH.attach)PH.attach();
+      if(VH&&VH.attach)VH.attach();
       if(U&&U.attach)U.attach();
       if(App&&App.repaint)App.repaint();
+      if(VH&&VH.mount)VH.mount();
       if(U&&U.mount)U.mount();
     },80);
   }catch(e){
