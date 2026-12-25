@@ -7,7 +7,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="description" content="TechKevin2026 — banc de diagnostic expert 2018-2027 : motorisations réelles, DTC, TSB, campagnes, plans d'entretien 200 000 km, protocoles, diagnostic photo, VIN, consignation HT, emblèmes et miniature du véhicule commercialisé.">
+<meta name="description" content="TechKevin2026 — banc de diagnostic expert 2018-2027 : motorisations réelles, DTC, TSB, campagnes, plans d'entretien 200 000 km, protocoles, diagnostic photo, VIN, consignation HT, emblèmes et miniature photo du véhicule en fond d'écran.">
 <title>TechKevin2026 — Banc diagnostic expert</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
@@ -16,6 +16,7 @@
 </head>
 <body>
 <canvas id="sea" aria-hidden="true"></canvas>
+<canvas id="bd" aria-hidden="true"></canvas>
 <div id="grain" aria-hidden="true"></div>
 
 <div id="boot">
@@ -53,9 +54,8 @@
 
 <script>
 /* Filet de sécurité exécuté avant tout fichier : purge des sessions
-   héritées et armement du verrou. Tous les modules, y compris les
-   enrichissements optionnels, sont chargés par js/boot.js qui tolère
-   leur absence : aucun script n'est référencé en dur ici. */
+   héritées et armement du verrou. Tous les modules sont chargés par
+   js/boot.js, qui tolère l'absence des enrichissements optionnels. */
 (function () {
   window.__TK_BUILD = "5.14.0";
   function scrub() {
