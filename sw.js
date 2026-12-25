@@ -1,23 +1,23 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   SERVICE WORKER — cache tk26-v22
+   SERVICE WORKER — cache tk26-v23
    · Network-first strict pour le code, les pages, le manifeste, la
      feuille de style et version.json : aucune version antérieure ne peut
-     être exécutée, la vérification de mise à jour à l'ouverture voit
-     toujours la version publiée.
+     être exécutée.
    · À l'installation, tous les caches antérieurs sont détruits.
    · Message "skip" → activation immédiate de la version en attente.
    · Hors ligne : repli cache pour les assets, offline.html pour la
-     navigation. Emblèmes, miniature véhicule, photo, croquis VIN et
-     cascade : 100 % locaux, aucun réseau requis.
+     navigation. Emblèmes, miniature photo, scène de fond, analyse photo,
+     croquis VIN et cascade : 100 % locaux, aucun réseau requis.
    ══════════════════════════════════════════════════════════════════════ */
-var CACHE = "tk26-v22";
+var CACHE = "tk26-v23";
 var BUILD = "5.14.0";
 var ASSETS = ["./", "./index.html", "./offline.html", "./manifest.json", "./version.json", "./css/style.css",
   "./js/update.js", "./js/boot.js", "./js/config.js", "./js/store.js", "./js/data.js", "./js/catalog-plus.js",
   "./js/tech.js", "./js/engine.js", "./js/fluids.js", "./js/specs.js", "./js/vin.js",
-  "./js/quick.js", "./js/photo.js", "./js/badges.js", "./js/vehicle.js", "./js/auth.js", "./js/bus.js", "./js/io.js",
-  "./js/sea.js", "./js/selftest.js", "./js/app.js", "./assets/icons/icon.svg"];
+  "./js/quick.js", "./js/photo.js", "./js/badges.js", "./js/vehicle.js", "./js/backdrop.js",
+  "./js/auth.js", "./js/bus.js", "./js/io.js", "./js/sea.js", "./js/selftest.js", "./js/app.js",
+  "./assets/icons/icon.svg"];
 
 function bust(u) {
   return u + (u.indexOf("?") >= 0 ? "&" : "?") + "b=" + BUILD;
