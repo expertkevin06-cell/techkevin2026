@@ -3,17 +3,13 @@
 var REPORT=[],FAULTS=[],WARNINGS=[],STARTED=false,DEGRADED=false;
 var LOCK_BUILD="5.14.0";
 
-/* Modules d'enrichissement : leur absence n'est jamais un défaut.
-   Ils sont chargés ici, journalisés en information s'ils manquent, et
-   l'application reste pleinement fonctionnelle sans eux. */
 var OPTIONAL=["js/catalog-plus.js","js/tech.js","js/fluids.js","js/specs.js","js/vin.js",
-  "js/quick.js","js/photo.js","js/badges.js","js/vehicle.js","js/bus.js","js/selftest.js"];
+  "js/quick.js","js/photo.js","js/badges.js","js/vehicle.js","js/backdrop.js","js/bus.js","js/selftest.js"];
 function isOptional(src){
   var s=String(src||"");
   for(var i=0;i<OPTIONAL.length;i++) if(s.indexOf(OPTIONAL[i])>=0) return true;
   return false;
 }
-
 function forceAuthGate(){
   try{ if(window.Update&&Update.lock)Update.lock("ouverture noyau"); }catch(e){}
   try{ if(window.Session&&Session.clear)Session.clear(); }catch(e){}
@@ -56,6 +52,8 @@ var MODULES=[
    fns:["svg","resolve","decorate","attach","stats"]},
   {file:"js/vehicle.js",global:"Vehicle",kind:"object",label:"Miniature du véhicule commercialisé",soft:true,
    fns:["resolve","svg","profile","face","render","mount","attach","verify","stats"]},
+  {file:"js/backdrop.js",global:"Backdrop",kind:"object",label:"Fond d'écran emblème & miniature",soft:true,
+   fns:["start","attach","mount","render","exportPNG","selfTest","profileOf","stats"]},
   {file:"js/selftest.js",global:"SelfTest",kind:"object",label:"Autocontrôle fonctionnel",fns:["run","last","fails"],soft:true},
   {file:"js/app.js",global:"App",kind:"object",label:"Interface applicative",
    fns:["boot","route","shell","login","bench","faultsView","careView","catalog","importView","adminView","diagView","bind"]}
@@ -148,14 +146,12 @@ function updateReport(){
   else if(shellBuild!==LOCK_BUILD)rec("warn","mises à jour","Coquille index.html build "+shellBuild+" ≠ noyau "+LOCK_BUILD,"index.html ↔ boot.js");
   else rec("ok","mises à jour","Coquille, update.js et boot.js alignés sur le build "+LOCK_BUILD,"index.html ↔ update.js ↔ boot.js");
   rec("ok","authentification","Session vidée avant le démarrage de l'interface : mot de passe administrateur ou tiers exigé à chaque lancement","boot.forceAuthGate ↔ store.Session");
-  var absent=REPORT.filter(function(r){return r.level==="info"&&r.module==="module optionnel";}).length;
   var softMissing=MODULES.filter(function(m){return m.soft&&!has(m.global);});
   if(softMissing.length)rec("ok","modules optionnels",softMissing.length+" enrichissement(s) non déployé(s) : "+softMissing.map(function(m){return m.file.replace("js/","").replace(".js","");}).join(", ")+" — noyau et parcours principal intacts","boot.MODULES");
   else rec("ok","modules optionnels","Tous les enrichissements déployés sont chargés et contractuels","boot.MODULES");
-  if(absent)rec("ok","modules optionnels",absent+" événement(s) d'enrichissement journalisé(s) en information, aucun défaut","boot.errorHandler");
 }
 function correlate(){
-  var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),CP=get("CatalogPlus"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin"),VH=get("Vehicle");
+  var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),CP=get("CatalogPlus"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin"),VH=get("Vehicle"),BD=get("Backdrop");
   if(!C||!D){rec("fail","corrélation","CONFIG ou DATA indisponible","js/boot.js");return Promise.resolve();}
 
   updateReport();
@@ -184,6 +180,20 @@ function correlate(){
     rec("ok","corrélation","Extension appliquée : +"+a.brands+" marques · +"+a.models+" modèles · +"+a.engines+" motorisations réelles","catalog-plus ↔ data.ENGINES");
     if(D.MODELS.length<280)rec("warn","corrélation","Catalogue sous l'objectif de 280 modèles ("+D.MODELS.length+")","js/catalog-plus.js");
     else rec("ok","corrélation","Densité catalogue conforme : "+D.MODELS.length+" modèles pour "+D.BRANDS.length+" marques","catalog-plus.stats");
+  }
+
+  if(BD){
+    try{
+      var bs=BD.stats();
+      rec("ok","fond d'écran","Scène de fond active · "+bs.w+"×"+bs.h+" px, ratio plafonné à "+bs.dpr+"×, "+bs.dust+" particules, boucle unique","backdrop.stats");
+      var probeB=findEngine(function(e){return e.brand==="peugeot"&&/3008/.test(e.modelName);})||D.ENGINES[0];
+      var pb=BD.profileOf(probeB);
+      if(!pb||!pb.tail||!pb.gEnd)rec("fail","fond d'écran","Silhouette de fond non résolue pour "+probeB.brandName+" "+probeB.modelName,"backdrop.profileOf");
+      else rec("ok","fond d'écran","Emblème + miniature liés à la sélection · "+probeB.brandName+" "+probeB.modelName+" → silhouette "+pb.key+" ("+pb.gen+")","backdrop.profileOf ↔ data.ENGINES");
+      var noProf=D.ENGINES.filter(function(e){var p=BD.profileOf(e);return !p||!p.tail||!p.gEnd;}).length;
+      if(noProf)rec("fail","fond d'écran",noProf+" motorisation(s) sans silhouette de fond","backdrop.profileOf ↔ data.ENGINES");
+      else rec("ok","fond d'écran",D.ENGINES.length+" motorisations résolues en silhouette de fond, 0 anomalie","backdrop.profileOf");
+    }catch(e){rec("fail","fond d'écran","backdrop a levé : "+e.message,"js/backdrop.js");}
   }
 
   if(VH){
@@ -494,7 +504,7 @@ function finish(){
     if(E&&typeof E.load==="function")return E.load().catch(function(e){rec("fail","corrélation","Engine.load a levé : "+e.message,"js/engine.js");});
     rec("warn","corrélation","Engine.load indisponible","js/engine.js");return null;
   }).then(function(){
-    step(92,"Corrélation, attribution, fluides, specs, VIN, miniature…");return correlate();
+    step(92,"Corrélation, attribution, fluides, specs, VIN, scène de fond…");return correlate();
   }).catch(function(e){rec("fail","corrélation","Exception : "+e.message,"js/boot.js");})
   .then(function(){
     step(100,"Prêt");
@@ -511,10 +521,11 @@ function launch(degraded){
   try{
     forceAuthGate();
     var Sea=get("Sea");
-    var App=get("App"),TC=get("Tech"),FL=get("Fluids"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin"),VH=get("Vehicle"),BD=get("Badges"),PH=get("Photo"),U=get("Update");
+    var App=get("App"),TC=get("Tech"),FL=get("Fluids"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin"),VH=get("Vehicle"),BD=get("Badges"),PH=get("Photo"),BKP=get("Backdrop"),U=get("Update");
     window.__TK_REPORT=REPORT;window.__TK_FAULTS=FAULTS;window.__TK_DEGRADED=degraded;
     App.boot();
     if(Sea&&Sea.start)Sea.start();
+    if(BKP&&BKP.start)BKP.start();
     setTimeout(function(){
       if(SP&&SP.attach)SP.attach();
       if(VN&&VN.attach)VN.attach();
@@ -524,9 +535,11 @@ function launch(degraded){
       if(BD&&BD.attach)BD.attach();
       if(PH&&PH.attach)PH.attach();
       if(VH&&VH.attach)VH.attach();
+      if(BKP&&BKP.attach)BKP.attach();
       if(U&&U.attach)U.attach();
       if(App&&App.repaint)App.repaint();
       if(VH&&VH.mount)VH.mount();
+      if(BKP&&BKP.mount)BKP.mount();
       if(U&&U.mount)U.mount();
     },80);
   }catch(e){
