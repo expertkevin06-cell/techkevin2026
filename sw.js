@@ -1,27 +1,26 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   SERVICE WORKER — cache tk26-v23
+   SERVICE WORKER — cache tk26-v24
    · Network-first strict pour le code, les pages, le manifeste, la
      feuille de style et version.json : aucune version antérieure ne peut
      être exécutée.
    · À l'installation, tous les caches antérieurs sont détruits.
    · Message "skip" → activation immédiate de la version en attente.
    · Hors ligne : repli cache pour les assets, offline.html pour la
-     navigation. Emblèmes, miniature photo, scène de fond, analyse photo,
-     croquis VIN et cascade : 100 % locaux, aucun réseau requis.
+     navigation. Catalogue 2006-2027, maintenance 250 000 km, emblèmes,
+     miniature, scène de fond, photo, croquis VIN et cascade : locaux.
    ══════════════════════════════════════════════════════════════════════ */
-var CACHE = "tk26-v23";
+var CACHE = "tk26-v24";
 var BUILD = "5.14.0";
 var ASSETS = ["./", "./index.html", "./offline.html", "./manifest.json", "./version.json", "./css/style.css",
-  "./js/update.js", "./js/boot.js", "./js/config.js", "./js/store.js", "./js/data.js", "./js/catalog-plus.js",
+  "./js/update.js", "./js/boot.js", "./js/config.js", "./js/store.js", "./js/data.js",
+  "./js/catalog-plus.js", "./js/catalog-2006.js", "./js/maintenance.js",
   "./js/tech.js", "./js/engine.js", "./js/fluids.js", "./js/specs.js", "./js/vin.js",
   "./js/quick.js", "./js/photo.js", "./js/badges.js", "./js/vehicle.js", "./js/backdrop.js",
   "./js/auth.js", "./js/bus.js", "./js/io.js", "./js/sea.js", "./js/selftest.js", "./js/app.js",
   "./assets/icons/icon.svg"];
 
-function bust(u) {
-  return u + (u.indexOf("?") >= 0 ? "&" : "?") + "b=" + BUILD;
-}
+function bust(u) { return u + (u.indexOf("?") >= 0 ? "&" : "?") + "b=" + BUILD; }
 
 self.addEventListener("install", function (e) {
   e.waitUntil(
@@ -48,18 +47,10 @@ self.addEventListener("activate", function (e) {
 self.addEventListener("message", function (e) {
   var d = e.data;
   if (d === "skip" || (d && d.type === "skip")) { self.skipWaiting(); return; }
-  if (d === "purge") {
-    caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); });
-    return;
-  }
-  if (d === "version") {
-    if (e.source) e.source.postMessage({ cache: CACHE, build: BUILD });
-    return;
-  }
+  if (d === "purge") { caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); }); return; }
+  if (d === "version") { if (e.source) e.source.postMessage({ cache: CACHE, build: BUILD }); return; }
   if (d === "lock") {
-    self.clients.matchAll().then(function (cs) {
-      cs.forEach(function (cl) { cl.postMessage({ lock: true, build: BUILD }); });
-    });
+    self.clients.matchAll().then(function (cs) { cs.forEach(function (cl) { cl.postMessage({ lock: true, build: BUILD }); }); });
   }
 });
 
@@ -79,10 +70,7 @@ self.addEventListener("fetch", function (e) {
   if (isCode) {
     e.respondWith(
       fetch(bust(path), { cache: "no-store" }).then(function (r) {
-        if (r && r.ok) {
-          var cp = r.clone();
-          caches.open(CACHE).then(function (c) { c.put(path, cp); });
-        }
+        if (r && r.ok) { var cp = r.clone(); caches.open(CACHE).then(function (c) { c.put(path, cp); }); }
         return r;
       }).catch(function () {
         return caches.match(path, { ignoreSearch: true }).then(function (hit) {
@@ -97,10 +85,7 @@ self.addEventListener("fetch", function (e) {
 
   e.respondWith(
     fetch(e.request).then(function (r) {
-      if (r && r.ok && sameOrigin) {
-        var cp = r.clone();
-        caches.open(CACHE).then(function (c) { c.put(e.request, cp); });
-      }
+      if (r && r.ok && sameOrigin) { var cp = r.clone(); caches.open(CACHE).then(function (c) { c.put(e.request, cp); }); }
       return r;
     }).catch(function () {
       return caches.match(e.request, { ignoreSearch: true }).then(function (hit) {
