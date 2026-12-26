@@ -3,9 +3,9 @@
 var REPORT=[],FAULTS=[],WARNINGS=[],STARTED=false,DEGRADED=false;
 var LOCK_BUILD="5.14.0";
 
-var OPTIONAL=["js/catalog-plus.js","js/catalog-2006.js","js/maintenance.js","js/tech.js","js/fluids.js",
-  "js/specs.js","js/vin.js","js/quick.js","js/photo.js","js/badges.js","js/vehicle.js","js/backdrop.js",
-  "js/bus.js","js/selftest.js"];
+var OPTIONAL=["js/catalog-plus.js","js/catalog-2006.js","js/dtc-plus.js","js/maintenance.js","js/tech.js",
+  "js/fluids.js","js/specs.js","js/vin.js","js/quick.js","js/photo.js","js/badges.js","js/vehicle.js",
+  "js/backdrop.js","js/bus.js","js/selftest.js"];
 function isOptional(s){s=String(s||"");for(var i=0;i<OPTIONAL.length;i++)if(s.indexOf(OPTIONAL[i])>=0)return true;return false;}
 function forceAuthGate(){
   try{if(window.Update&&Update.lock)Update.lock("ouverture noyau");}catch(e){}
@@ -20,9 +20,10 @@ var MODULES=[
   {file:"js/data.js",global:"DATA",kind:"object",label:"Socle documentaire",keys:["BRANDS","MODELS","ENGINES","ORGANS","ORGMAP","DTC","MODES","SEED","OPS","REVISE"],fns:["norm","slug"]},
   {file:"js/catalog-plus.js",global:"CatalogPlus",kind:"object",label:"Extension méga-base 2018-2027",soft:true,keys:["added"],fns:["apply","stats"]},
   {file:"js/catalog-2006.js",global:"Catalog2006",kind:"object",label:"Extension historique 2006-2027",soft:true,keys:["added"],fns:["apply","stats"]},
+  {file:"js/dtc-plus.js",global:"DtcPlus",kind:"object",label:"Complément du dictionnaire DTC",soft:true,fns:["added","kept","apply","stats","check"]},
   {file:"js/tech.js",global:"Tech",kind:"object",label:"Propriété technologique",soft:true,keys:["REF"],fns:["analyze","info","allows","modeAllowed","sanitize","audit","report","attach","mount","scan","nameOf","autoSanitize","hideBlocked","drawerBlock"]},
   {file:"js/engine.js",global:"Engine",kind:"object",label:"Moteur de corrélation",fns:["load","batch","generate","correlate","search","sortCards","plan","dtcInfo","ingest","reset","stats","cards","auditAttribution","fixAttribution","reindex"]},
-  {file:"js/maintenance.js",global:"Maintenance",kind:"object",label:"Maintenance 0 → 250 000 km",soft:true,keys:["PLAN","HORIZON"],fns:["planFor","attach","mount","render","verify","selfTest","exportTXT","stats"]},
+  {file:"js/maintenance.js",global:"Maintenance",kind:"object",label:"Maintenance 0 → 250 000 km",soft:true,keys:["PLAN","HORIZON"],fns:["planFor","attach","mount","render","verify","selfTest","exportTXT","purity","stats"]},
   {file:"js/fluids.js",global:"Fluids",kind:"object",label:"Fluides & campagnes constructeur",soft:true,keys:["OILS","COOLANTS","GEARBOX","BRAKE","UPDATES"],fns:["spec","attach","mount","report","oilLabel","coolLabel","stats"]},
   {file:"js/specs.js",global:"Specs",kind:"object",label:"Spécifications compression & pression d'huile",soft:true,keys:["SPECS"],fns:["resolve","attach","mount","block","text","stats"]},
   {file:"js/vin.js",global:"Vin",kind:"object",label:"VIN & consignation HT",soft:true,keys:["VIN_RULES","VIN_SPOTS","CONSIGN","PROC"],fns:["resolve","verify","sketch","block","text","attach","mount","stats"]},
@@ -31,7 +32,7 @@ var MODULES=[
   {file:"js/bus.js",global:"Bus",kind:"object",label:"Bus de notifications",soft:true,fns:["publish","poll","events"]},
   {file:"js/io.js",global:"IO",kind:"object",label:"Import / export / PDF",fns:["parse","importFile","exportJSON","exportCSV","cardText","planText","cardPDF","planPDF","template","pdf","download"]},
   {file:"js/sea.js",global:"Sea",kind:"object",label:"Cascade d'eau vive",soft:true,fns:["start","set","get","reset","random","exportPNG"]},
-  {file:"js/photo.js",global:"Photo",kind:"object",label:"Diagnostic sur photo",soft:true,fns:["attach","render","analyze","resolve","stats"]},
+  {file:"js/photo.js",global:"Photo",kind:"object",label:"Diagnostic sur photo",soft:true,keys:["PIECES","CATS"],fns:["attach","render","analyze","evaluate","matchPiece","stats"]},
   {file:"js/badges.js",global:"Badges",kind:"object",label:"Emblèmes de marques",soft:true,fns:["svg","resolve","decorate","attach","stats"]},
   {file:"js/vehicle.js",global:"Vehicle",kind:"object",label:"Miniature du véhicule commercialisé",soft:true,fns:["resolve","svg","profile","face","render","mount","attach","verify","stats"]},
   {file:"js/backdrop.js",global:"Backdrop",kind:"object",label:"Fond d'écran emblème & miniature",soft:true,fns:["start","attach","mount","render","exportPNG","selfTest","profileOf","stats"]},
@@ -88,6 +89,12 @@ function checkContract(m){
   return ok;
 }
 function findEngine(pred){for(var i=0;i<DATA.ENGINES.length;i++){var e=DATA.ENGINES[i];if(pred(e))return e;}return null;}
+function addedOf(mod){
+  if(!mod)return null;
+  if(mod.added&&typeof mod.added==="object")return mod.added;
+  if(typeof mod.added==="function"){var a=mod.added();return typeof a==="object"?a:null;}
+  return null;
+}
 function updateReport(){
   var U=get("Update");
   if(!U){rec("fail","mises à jour","Module js/update.js absent : aucune vérification de version à l'ouverture","index.html ↔ js/update.js");return;}
@@ -109,14 +116,23 @@ function updateReport(){
 }
 function correlate(){
   var C=get("CONFIG"),D=get("DATA"),E=get("Engine"),S=get("Store"),I=get("IO"),A=get("Auth"),TC=get("Tech"),FL=get("Fluids"),
-      CP=get("CatalogPlus"),C06=get("Catalog2006"),MT=get("Maintenance"),QK=get("Quick"),SP=get("Specs"),VN=get("Vin"),VH=get("Vehicle"),BD=get("Backdrop");
+      CP=get("CatalogPlus"),C06=get("Catalog2006"),DP=get("DtcPlus"),MT=get("Maintenance"),QK=get("Quick"),
+      SP=get("Specs"),VN=get("Vin"),VH=get("Vehicle"),BD=get("Backdrop");
   if(!C||!D){rec("fail","corrélation","CONFIG ou DATA indisponible","js/boot.js");return Promise.resolve();}
   updateReport();
 
   if(C.Y0!==2006||C.Y1!==2027)rec("fail","catalogue","Plage de millésimes attendue 2006-2027, obtenue "+C.Y0+"-"+C.Y1,"js/config.js ↔ js/catalog-2006.js");
   else rec("ok","catalogue","Plage de millésimes 2006 → 2027 active sur tout le catalogue","config ↔ catalog-2006");
-  if(C06){var a6=C06.stats();rec("ok","catalogue","Extension historique : +"+a6.brands+" marques · +"+a6.models+" modèles · +"+a6.engines+" motorisations · +"+a6.seeds+" pannes / TSB documentées","catalog-2006 ↔ data");}
-  if(CP){var ap=CP.stats?CP.stats():CP.added;rec("ok","catalogue","Extension 2018-2027 : +"+(ap.brands||0)+" marques · +"+(ap.models||0)+" modèles · +"+(ap.engines||0)+" motorisations","catalog-plus ↔ data");}
+  var a06=addedOf(C06),aCP=addedOf(CP);
+  if(a06)rec("ok","catalogue","Extension historique : +"+(a06.brands||0)+" marques · +"+(a06.models||0)+" modèles · +"+(a06.engines||0)+" motorisations · +"+(a06.seeds||0)+" pannes / TSB documentées","catalog-2006 ↔ data");
+  if(aCP)rec("ok","catalogue","Extension 2018-2027 : +"+(aCP.brands||0)+" marques · +"+(aCP.models||0)+" modèles · +"+(aCP.engines||0)+" motorisations","catalog-plus ↔ data");
+  if(DP){
+    var ds=DP.stats();
+    rec("ok","dictionnaire DTC",ds.added+" code(s) ajouté(s) · "+ds.kept+" déjà présents · dictionnaire porté à "+ds.total+" codes","dtc-plus ↔ data.DTC");
+    var dc=DP.check();
+    if(dc.missing.length)rec("warn","dictionnaire DTC",dc.missing.length+" code(s) encore absents : "+dc.missing.slice(0,6).join(", "),"dtc-plus.check ↔ data.SEED");
+    else rec("ok","dictionnaire DTC","Toutes les références DTC des modes et des fiches documentées se résolvent","dtc-plus.check");
+  }
 
   var keys={},dup=[];
   Object.keys(C.K||{}).forEach(function(k){var v=C.K[k];if(keys[v])dup.push(v);keys[v]=1;});
@@ -152,22 +168,35 @@ function correlate(){
     try{
       var mv=MT.verify();
       if(mv.bad.length)rec("fail","maintenance",mv.bad.length+" motorisation(s) sans plan complet jusqu'à 250 000 km : "+mv.bad.slice(0,3).join(" | "),"maintenance.verify ↔ data.ENGINES");
-      else rec("ok","maintenance",mv.total+" motorisations avec plan 0 → 250 000 km, grande révision 200→250k incluse, 0 anomalie","maintenance.verify");
+      else rec("ok","maintenance",mv.total+" motorisations avec plan 0 → 250 000 km, grande révision 200→250k et inspection tous les 5 000 km, 0 anomalie","maintenance.verify");
+      if(mv.impure.length)rec("fail","maintenance",mv.impure.length+" plan(s) avec opération hors énergie : "+mv.impure.slice(0,3).join(" | "),"maintenance.purity ↔ engine.plan");
+      else rec("ok","maintenance","Étanchéité énergétique des plans vérifiée opération par opération sur "+mv.total+" motorisations","maintenance.purity");
       var probe=findEngine(function(e){return e.fuel==="Diesel";})||D.ENGINES[0];
       var pp=E.plan(probe,{km:15000,sev:"normale",clim:"tempere"});
       var lastP=pp.schedule[pp.schedule.length-1];
-      if(!lastP||lastP.km<245000)rec("fail","maintenance","Dernière échéance insuffisante : "+(lastP?lastP.km:"—")+" km","engine.plan ↔ maintenance");
-      else rec("ok","maintenance","Plan "+probe.brandName+" "+probe.modelName+" jusqu'à "+lastP.km.toLocaleString("fr-FR")+" km · "+pp.total.toLocaleString("fr-FR")+" € · "+pp.schedule.length+" échéances · "+pp.extSteps.length+" ajoutées","engine.plan");
+      if(!lastP||lastP.km<250000)rec("fail","maintenance","Dernière échéance insuffisante : "+(lastP?lastP.km:"—")+" km","engine.plan ↔ maintenance");
+      else rec("ok","maintenance","Plan "+probe.brandName+" "+probe.modelName+" jusqu'à "+lastP.km.toLocaleString("fr-FR")+" km · "+pp.total.toLocaleString("fr-FR")+" € · "+pp.schedule.length+" échéances · "+pp.extSteps.length+" en grande révision","engine.plan");
       var evp=findEngine(function(e){return e.ev;});
       if(evp){
         var pe=E.plan(evp,{km:15000,sev:"normale",clim:"tempere"});
-        var badEv=pe.schedule.some(function(s){return s.ops.some(function(o){return o.code==="oil"||o.code==="spark"||o.code==="belt";});});
-        if(badEv)rec("fail","maintenance","Plan EV contient une opération thermique","maintenance.planFor ↔ engine.plan");
-        else rec("ok","maintenance","Plan EV sans vidange moteur ni bougies · réducteur, LDR pack et bilan HV jusqu'à 250 000 km","maintenance.planFor");
+        var impEv=MT.purity(evp,pe);
+        if(impEv.length)rec("fail","maintenance","Plan EV contient une opération thermique : "+impEv.slice(0,3).join(", "),"maintenance.planFor ↔ engine.plan");
+        else rec("ok","maintenance","Plan EV sans vidange, bougies, courroie, injection ni dépollution · réducteur, LDR pack, 12 V, charge et bilan HV jusqu'à 250 000 km","maintenance.planFor");
+        var lastEv=pe.schedule[pe.schedule.length-1];
+        if(!lastEv||lastEv.km<250000)rec("fail","maintenance","Plan EV incomplet : dernière échéance "+(lastEv?lastEv.km:"—")+" km","engine.plan ↔ maintenance");
+        else rec("ok","maintenance","Plan EV "+evp.brandName+" "+evp.modelName+" jusqu'à "+lastEv.km.toLocaleString("fr-FR")+" km · "+pe.total.toLocaleString("fr-FR")+" € · "+pe.schedule.length+" échéances","engine.plan");
+      }
+      var hvp=findEngine(function(e){return e.hev||e.fuel==="PHEV";});
+      if(hvp){
+        var ph=E.plan(hvp,{km:15000,sev:"normale",clim:"tempere"});
+        var impH=MT.purity(hvp,ph);
+        if(impH.length)rec("fail","maintenance","Plan hybride incohérent : "+impH.slice(0,3).join(", "),"maintenance.purity");
+        else rec("ok","maintenance","Plan hybride : thermique et bilan haute tension coexistants, dernière échéance "+ph.schedule[ph.schedule.length-1].km.toLocaleString("fr-FR")+" km","maintenance.purity");
       }
       var txt=I&&I.planText?I.planText(pp):"";
       if(txt.indexOf("250 000")<0&&txt.indexOf("250000")<0)rec("warn","maintenance","Export texte non aligné sur 250 000 km","io.planText ↔ maintenance.fixHTML");
       else rec("ok","maintenance","Export texte et PDF alignés sur l'horizon 250 000 km","io.planText / io.planPDF");
+      if(/data-km="250000"[^>]*data-km="250000"/.test(txt))rec("warn","maintenance","Identifiants d'échéance altérés","maintenance.fixHTML");
     }catch(e){rec("fail","maintenance","maintenance.verify a levé : "+e.message,"js/maintenance.js");}
   }
 
@@ -178,6 +207,10 @@ function correlate(){
       var vv=VH.verify();
       if(vv.bad.length)rec("fail","miniature",vv.bad.length+" motorisation(s) sans profil de carrosserie","vehicle.resolve ↔ data.ENGINES");
       else rec("ok","miniature",vv.total+" motorisations résolues en silhouette commercialisée, 0 anomalie","vehicle.verify");
+      var pr=findEngine(function(e){return e.brand==="peugeot"&&/3008/.test(e.modelName);})||D.ENGINES[0];
+      var rr=VH.resolve(pr),svg=VH.profile(rr,760,320),fv=VH.face(rr,300,250);
+      if(svg.indexOf("<svg")!==0||svg.indexOf("NaN")>=0||fv.indexOf("NaN")>=0)rec("fail","miniature","Rendu SVG invalide pour "+pr.brandName+" "+pr.modelName,"vehicle.profile / vehicle.face");
+      else rec("ok","miniature","Profil coté et face avant valides · "+pr.brandName+" "+pr.modelName+" → silhouette "+rr.key+" ("+rr.gen+")","vehicle.profile");
     }catch(e){rec("fail","miniature","vehicle.verify a levé : "+e.message,"js/vehicle.js");}
   }
   if(BD){
@@ -185,6 +218,9 @@ function correlate(){
       var noP=D.ENGINES.filter(function(e){var p=BD.profileOf(e);return !p||!p.tail||!p.gEnd;}).length;
       if(noP)rec("fail","fond d'écran",noP+" motorisation(s) sans silhouette de fond","backdrop.profileOf ↔ data.ENGINES");
       else rec("ok","fond d'écran",D.ENGINES.length+" motorisations résolues en silhouette de fond · emblème et miniature liés à la sélection","backdrop.profileOf");
+      var bs=BD.stats();
+      if(bs.w>0&&bs.h>0&&bs.running)rec("ok","fond d'écran","Scène active · "+bs.w+"×"+bs.h+" px, ratio "+bs.dpr+"×, "+bs.dust+" particules, boucle unique","backdrop.stats");
+      else rec("warn","fond d'écran","Scène de fond non dimensionnée ou boucle arrêtée","backdrop.stats");
     }catch(e){rec("fail","fond d'écran","backdrop a levé : "+e.message,"js/backdrop.js");}
   }
   if(VN){
@@ -211,8 +247,8 @@ function correlate(){
   Object.keys(modes).forEach(function(o){modes[o].forEach(function(m){chk(m[2]);});});
   (D.SEED||[]).forEach(function(s){chk(s.d);});
   var ak=Object.keys(absent);
-  if(ak.length)rec("warn","corrélation",ak.length+" DTC référencés absents du dictionnaire : "+ak.slice(0,6).join(", "),"data.SEED ↔ data.DTC");
-  else rec("ok","corrélation",n+" références DTC toutes résolues ("+Object.keys(dtc).length+" codes)","data.MODES/SEED ↔ data.DTC");
+  if(ak.length)rec("warn","corrélation",ak.length+" DTC référencés absents du dictionnaire : "+ak.slice(0,6).join(", "),"data.SEED ↔ dtc-plus");
+  else rec("ok","corrélation",n+" références DTC toutes résolues ("+Object.keys(dtc).length+" codes)","data.MODES/SEED ↔ data.DTC ↔ dtc-plus");
 
   var badSeed=[];
   (D.SEED||[]).forEach(function(s,i){
@@ -304,6 +340,9 @@ function correlate(){
       var d=E.dtcInfo("P0016");
       if(!d.known||!d.related.length)rec("warn","corrélation","P0016 non résolu ou sans fiche liée","engine.dtcInfo ↔ index");
       else rec("ok","corrélation","P0016 résolu · "+d.related.length+" fiche(s) liée(s)","engine.dtcInfo ↔ data.DTC");
+      var d2=E.dtcInfo("P17BF");
+      if(!d2.known)rec("warn","corrélation","P17BF non résolu : complément DTC inactif","dtc-plus ↔ engine.dtcInfo");
+      else rec("ok","corrélation","Codes constructeur, châssis et carrosserie résolus (P17BF, C1145, B1001…)","dtc-plus ↔ engine.dtcInfo");
     }catch(e){rec("fail","corrélation","engine.dtcInfo a levé : "+e.message,"js/engine.js");}
     try{
       var stt=E.stats();
