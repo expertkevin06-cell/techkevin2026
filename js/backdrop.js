@@ -1,35 +1,34 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   FOND D'ÉCRAN — CASE PHOTO ADMINISTRATEUR + VÉHICULE 3/4 AVANT
-   Une case dédiée, toujours en tête de l'écran connecté, permet
-   d'intégrer une photo de fond : champ fichier natif visible, glisser-
-   déposer sur la case ou n'importe où dans la page, prise de vue par
-   l'appareil photo, aperçu, activation par case à cocher, retrait.
-   Tous les réglages de la photo sont permanents et appliqués à
-   l'instant où ils bougent : cadrage, échelle, position, rotation,
-   miroir, opacité, flou, luminosité, contraste, saturation, teinte,
-   noir et blanc, sépia, fusion, voile coloré, assombrissement,
-   mouvement Ken Burns, vitesse, amplitude, préréglages.
-   Par-dessus : emblème de marque et véhicule sélectionné en trois-
-   quarts avant, carrosserie loftée, faces triées en profondeur,
-   éclairage clé / remplissage / ciel / rim, vitrage, jantes projetées,
-   feux à signature avec halo, ombre de contact et reflet au sol.
-   Une seule boucle rAF, ratio de pixels plafonné, calques en cache.
-   Session tiers : ni photo, ni import, ni persistance.
+   FOND D'ÉCRAN — DEUX SOURCES EXCLUSIVES, PILOTÉES PAR UNE SEULE ÉTAT
+   « Défaut » : décor studio animé (mesh, halos, anneaux, poussière)
+   composé avec la cascade d'eau vive du noyau, emblème de marque et
+   véhicule sélectionné en trois-quarts avant.
+   « Photo admin » : photo importée par l'administrateur, cadrée,
+   filtrée, fondue et animée, avec les mêmes calques par-dessus.
+   Les couches sont posées explicitement (top/left/width/height, jamais
+   `inset`, z-index nommés pour chaque élément du noyau) afin que le
+   fond reste visible dans une WebView d'APK ancienne comme dans un
+   navigateur récent, et que boot, diagnostic, connexion, tiroir et
+   notifications restent toujours au-dessus.
+   Une seule boucle rAF pour ce module, ratio de pixels plafonné,
+   calques pré-rendus et mis en cache par clé.
    ══════════════════════════════════════════════════════════════════════ */
 var Backdrop = (function () {
   var OPT = {
-    phOn: true, phFit: "cover", phScale: 1.06, phX: 0.5, phY: 0.46,
-    phRot: 0, phFlip: false, phAlpha: 0.88, phBlur: 2, phBright: 0.94,
+    bgMode: "defaut",
+    bgHue: 196, bgGlow: 0.85, bgRings: 0.5, bgDust: 0.7, bgVeil: 0.34,
+    phFit: "cover", phScale: 1.06, phX: 0.5, phY: 0.46,
+    phRot: 0, phFlip: false, phAlpha: 0.9, phBlur: 2, phBright: 0.95,
     phContrast: 1.1, phSat: 1.05, phHue: 0, phGray: 0, phSepia: 0,
-    phBlend: "normal", phTint: "#0a2a3d", phTintAmt: 0.26, phDim: 0.32,
+    phBlend: "normal", phTint: "#0a2a3d", phTintAmt: 0.24, phDim: 0.3,
     phMotion: true, phSpeed: 0.5, phZoom: 0.1,
     yaw: 34, pitch: 13, dist: 8.2,
     paint: null, finish: "metal", wheel: 19, ride: 0,
     lightAngle: 128, light: 1.05, bloom: 0.85,
-    carAlpha: 0.92, scale: 1, carY: 0.74,
-    logoAlpha: 0.26, logoSize: 1, logoX: 0.76, logoY: 0.28, logoStyle: "chrome",
-    refl: true, blur: 4, grain: 0.32, vignette: 0.55, veil: 0.34,
+    carAlpha: 0.94, scale: 1, carY: 0.74,
+    logoAlpha: 0.28, logoSize: 1, logoX: 0.76, logoY: 0.28, logoStyle: "chrome",
+    refl: true, blur: 4, grain: 0.3, vignette: 0.5, veil: 0.42,
     ghost: false, guides: false, motion: true, quality: 1
   };
   var DEF = {};
@@ -37,7 +36,8 @@ var Backdrop = (function () {
 
   var CAR_KEYS = ["yaw", "pitch", "dist", "paint", "finish", "wheel", "ride", "lightAngle", "light", "bloom", "refl", "blur", "ghost", "guides"];
   var PH_KEYS = ["phBlur", "phBright", "phContrast", "phSat", "phHue", "phGray", "phSepia", "phTint", "phTintAmt"];
-  var OPT_STORE = "tk26.bgphoto.opts";
+  var BG_KEYS = ["bgHue", "bgGlow", "bgVeil"];
+  var OPT_STORE = "tk26.bg.opts";
   var IDB_KEY = "tk26.bgphoto";
 
   var cv = null, ctx = null, W = 0, H = 0, dpr = 1, raf = 0, t = 0, last = 0;
@@ -46,7 +46,7 @@ var Backdrop = (function () {
   var bgC = null, bgKey = "", vigC = null, vigKey = "";
   var sceneC = null, reflC = null, sceneKey = "";
   var logoC = null, logoKey = "", logoImg = null, logoImgKey = "";
-  var grainC = null, dust = [], geoCache = null, geoKey = "";
+  var grainC = null, dust = [], rings = [], geoCache = null, geoKey = "";
   var photoImg = null, photoC = null, photoKey = "", photoMeta = null, photoBusy = false, photoTried = false;
   var dragDepth = 0, stats = { quads: 0, wheels: 0, ms: 0, photoMs: 0 };
 
@@ -70,10 +70,7 @@ var Backdrop = (function () {
   }
   function hx(a) {
     var o = "#", i, n;
-    for (i = 0; i < 3; i++) {
-      n = Math.max(0, Math.min(255, Math.round(a[i]))).toString(16);
-      o += n.length < 2 ? "0" + n : n;
-    }
+    for (i = 0; i < 3; i++) { n = Math.max(0, Math.min(255, Math.round(a[i]))).toString(16); o += n.length < 2 ? "0" + n : n; }
     return o;
   }
   function sh(c, k) {
@@ -81,6 +78,7 @@ var Backdrop = (function () {
     for (i = 0; i < 3; i++) o.push(k >= 0 ? a[i] + (255 - a[i]) * k : a[i] * (1 + k));
     return hx(o);
   }
+  function hsl(h, s, l, a) { return "hsla(" + Math.round(h) + "," + Math.round(s) + "%," + Math.round(l) + "%," + (a === undefined ? 1 : a) + ")"; }
   function rgba(c, al) { var v = rgb(c); return "rgba(" + v[0] + "," + v[1] + "," + v[2] + "," + al + ")"; }
   function mixc(a, b, k) { return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; }
   function css(a, al) { return "rgba(" + Math.round(a[0]) + "," + Math.round(a[1]) + "," + Math.round(a[2]) + "," + (al === undefined ? 1 : al) + ")"; }
@@ -94,6 +92,11 @@ var Backdrop = (function () {
     setTimeout(function () { e.style.opacity = "0"; setTimeout(function () { e.remove(); }, 300); }, 4200);
   }
   function engine() { return (window.App && App.engines) ? App.engines()[0] : null; }
+  function seaAlive() {
+    var s = document.getElementById("sea");
+    return !!(window.Sea && s && s.width > 0 && s.height > 0);
+  }
+  function photoActive() { return isAdmin() && OPT.bgMode === "photo" && !!photoImg; }
 
   var ACCENT = { renault: "#FFD200", dacia: "#8CC63F", peugeot: "#31d0ff", citroen: "#ff4d5e", ds: "#C9A227", opel: "#FFD500",
     fiat: "#ff4d5e", "alfa-romeo": "#ff4d5e", lancia: "#5A8DEE", abarth: "#ff4d5e", volkswagen: "#31d0ff", audi: "#ff4d5e",
@@ -168,17 +171,20 @@ var Backdrop = (function () {
     return o;
   }
 
-  /* ── photo ── */
+  /* ── état persistant ── */
   function saveOpts() {
-    if (!isAdmin() || !window.Store) return;
+    if (!window.Store) return;
     var o = {}, k;
-    for (k in OPT) if (Object.prototype.hasOwnProperty.call(OPT, k) && k.indexOf("ph") === 0) o[k] = OPT[k];
+    for (k in OPT) if (Object.prototype.hasOwnProperty.call(OPT, k) && (k.indexOf("ph") === 0 || k.indexOf("bg") === 0)) o[k] = OPT[k];
+    if (!isAdmin()) o.bgMode = "defaut";
     Store.write(OPT_STORE, o);
   }
   function restoreOpts() {
-    if (!isAdmin() || !window.Store) return;
+    if (!window.Store) return;
     var o = Store.read(OPT_STORE, null), k;
     if (o && typeof o === "object") for (k in o) if (Object.prototype.hasOwnProperty.call(OPT, k)) OPT[k] = o[k];
+    if (!isAdmin()) OPT.bgMode = "defaut";
+    if (OPT.bgMode === "photo" && !photoImg) OPT.bgMode = "defaut";
   }
   function persist(url, meta) {
     if (!isAdmin() || !url) return Promise.resolve(false);
@@ -195,9 +201,11 @@ var Backdrop = (function () {
     im.onload = function () {
       photoImg = im;
       photoMeta = rec.meta || { name: "photo", w: im.naturalWidth, h: im.naturalHeight, at: Date.now() };
-      photoKey = ""; render();
+      photoKey = "";
+      if (isAdmin()) OPT.bgMode = "photo";
+      render();
     };
-    im.onerror = function () { photoImg = null; };
+    im.onerror = function () { photoImg = null; if (OPT.bgMode === "photo") OPT.bgMode = "defaut"; render(); };
     im.src = rec.url;
   }
   function restore() {
@@ -209,13 +217,14 @@ var Backdrop = (function () {
   function clearPhoto() {
     if (!isAdmin()) { toast("🔒 Import photo réservé à l'administrateur", "bad"); return; }
     photoImg = null; photoC = null; photoMeta = null; photoKey = "";
+    OPT.bgMode = "defaut";
     try { if (window.IDB && IDB.del) IDB.del("kv", IDB_KEY); } catch (e) { }
     try { if (window.Store) Store.del(IDB_KEY); } catch (e2) { }
-    render();
-    toast("🗑 Photo de fond retirée", "ok");
+    saveOpts(); render();
+    toast("🗑 Photo retirée — fond par défaut rétabli", "ok");
   }
   function acceptFile(file) {
-    if (!isAdmin()) { toast("🔒 Import photo réservé à l'administrateur", "bad"); return; }
+    if (!isAdmin()) { toast("🔒 Seuls l'administrateur peut charger une photo de fond", "bad"); return; }
     if (!file) { toast("Aucun fichier reçu", "warn"); return; }
     if (!/^image\//.test(file.type || "")) { toast("Fichier non image : " + (file.name || file.type || "inconnu"), "bad"); return; }
     if (file.size > 24 * 1024 * 1024) { toast("Image trop lourde : 24 Mo maximum", "bad"); return; }
@@ -224,7 +233,7 @@ var Backdrop = (function () {
     var im = new Image();
     im.onload = function () {
       var iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
-      var s = Math.min(1, 2560 / Math.max(iw, ih));
+      var s = Math.min(1, 1920 / Math.max(iw, ih));
       var c = document.createElement("canvas");
       c.width = Math.max(2, Math.round(iw * s));
       c.height = Math.max(2, Math.round(ih * s));
@@ -232,24 +241,24 @@ var Backdrop = (function () {
       cc.fillStyle = "#04121f"; cc.fillRect(0, 0, c.width, c.height);
       cc.drawImage(im, 0, 0, c.width, c.height);
       var out = null;
-      try { out = c.toDataURL("image/jpeg", 0.88); } catch (e) { out = null; }
+      try { out = c.toDataURL("image/jpeg", 0.82); } catch (e) { out = null; }
       var meta = { name: file.name || "photo", w: c.width, h: c.height, at: Date.now() };
-      var keep = out || url;
       var fin = new Image();
       fin.onload = function () {
-        photoImg = fin; photoMeta = meta; photoKey = ""; photoBusy = false; OPT.phOn = true;
+        photoImg = fin; photoMeta = meta; photoKey = ""; photoBusy = false;
+        OPT.bgMode = "photo";
         if (out) URL.revokeObjectURL(url);
         persist(out, meta).then(function (ok) {
-          render();
-          toast(out ? (ok ? "🖼 Photo de fond enregistrée sur cet appareil" : "🖼 Photo active en mémoire (stockage saturé)")
-            : "🖼 Photo active en mémoire (conversion indisponible)", ok && out ? "ok" : "warn");
+          saveOpts(); render();
+          toast(out ? (ok ? "🖼 Photo appliquée au fond d'écran et enregistrée" : "🖼 Photo appliquée (mémoire seule, stockage saturé)")
+            : "🖼 Photo appliquée (conversion indisponible)", ok && out ? "ok" : "warn");
         });
       };
       fin.onerror = function () {
-        photoImg = im; photoMeta = meta; photoKey = ""; photoBusy = false; OPT.phOn = true;
-        render(); toast("🖼 Photo active (aperçu direct)", "warn");
+        photoImg = im; photoMeta = meta; photoKey = ""; photoBusy = false; OPT.bgMode = "photo";
+        saveOpts(); render(); toast("🖼 Photo appliquée en aperçu direct", "warn");
       };
-      fin.src = keep;
+      fin.src = out || url;
     };
     im.onerror = function () { URL.revokeObjectURL(url); photoBusy = false; render(); toast("Format d'image non supporté", "bad"); };
     im.src = url;
@@ -282,7 +291,7 @@ var Backdrop = (function () {
     stats.photoMs = Math.round(now() - t0);
   }
   function drawPhoto(c, w, h) {
-    if (!isAdmin() || !OPT.phOn || !photoImg) return;
+    if (!photoActive()) return;
     buildPhoto();
     if (!photoC) return;
     var ken = 1, dx = 0, dy = 0, ph;
@@ -322,8 +331,8 @@ var Backdrop = (function () {
     c.restore();
     if (OPT.phDim > 0) {
       var g = c.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, "rgba(3,12,20," + (OPT.phDim * 0.85).toFixed(3) + ")");
-      g.addColorStop(0.55, "rgba(3,12,20," + (OPT.phDim * 0.55).toFixed(3) + ")");
+      g.addColorStop(0, "rgba(3,12,20," + (OPT.phDim * 0.8).toFixed(3) + ")");
+      g.addColorStop(0.55, "rgba(3,12,20," + (OPT.phDim * 0.5).toFixed(3) + ")");
       g.addColorStop(1, "rgba(2,8,14," + Math.min(1, OPT.phDim * 1.05).toFixed(3) + ")");
       c.fillStyle = g; c.fillRect(0, 0, w, h);
     }
@@ -331,17 +340,18 @@ var Backdrop = (function () {
   function preset(name) {
     if (!isAdmin()) { toast("🔒 Réglages photo réservés à l'administrateur", "bad"); return; }
     var all = {
-      studio: { phFit: "cover", phScale: 1.06, phBlur: 2, phBright: 0.94, phContrast: 1.1, phSat: 1.05, phHue: 0, phGray: 0, phSepia: 0, phBlend: "normal", phTint: "#0a2a3d", phTintAmt: 0.26, phDim: 0.32, phAlpha: 0.88 },
-      nuit: { phFit: "cover", phScale: 1.12, phBlur: 5, phBright: 0.62, phContrast: 1.25, phSat: 0.85, phHue: 205, phGray: 0, phSepia: 0, phBlend: "normal", phTint: "#061a28", phTintAmt: 0.48, phDim: 0.52, phAlpha: 0.9 },
-      atelier: { phFit: "cover", phScale: 1.08, phBlur: 3, phBright: 0.86, phContrast: 1.3, phSat: 0.7, phHue: 170, phGray: 0.2, phSepia: 0, phBlend: "normal", phTint: "#0d2c3d", phTintAmt: 0.34, phDim: 0.4, phAlpha: 0.88 },
-      route: { phFit: "cover", phScale: 1.18, phBlur: 7, phBright: 1.02, phContrast: 1.06, phSat: 1.2, phHue: 0, phGray: 0, phSepia: 0.12, phBlend: "normal", phTint: "#12405e", phTintAmt: 0.18, phDim: 0.26, phAlpha: 0.95 },
-      vitrine: { phFit: "contain", phScale: 1, phBlur: 0, phBright: 1, phContrast: 1, phSat: 1, phHue: 0, phGray: 0, phSepia: 0, phBlend: "normal", phTint: "#0a2a3d", phTintAmt: 0, phDim: 0.55, phAlpha: 1 },
-      empreinte: { phFit: "cover", phScale: 1.3, phBlur: 1, phBright: 0.78, phContrast: 1.4, phSat: 0, phHue: 0, phGray: 1, phSepia: 0, phBlend: "luminosity", phTint: "#31d0ff", phTintAmt: 0.22, phDim: 0.46, phAlpha: 0.7 }
+      studio: { phFit: "cover", phScale: 1.06, phBlur: 2, phBright: 0.95, phContrast: 1.1, phSat: 1.05, phHue: 0, phGray: 0, phSepia: 0, phBlend: "normal", phTint: "#0a2a3d", phTintAmt: 0.24, phDim: 0.3, phAlpha: 0.9 },
+      nuit: { phFit: "cover", phScale: 1.12, phBlur: 5, phBright: 0.6, phContrast: 1.25, phSat: 0.85, phHue: 205, phGray: 0, phSepia: 0, phBlend: "normal", phTint: "#061a28", phTintAmt: 0.46, phDim: 0.5, phAlpha: 0.92 },
+      atelier: { phFit: "cover", phScale: 1.08, phBlur: 3, phBright: 0.88, phContrast: 1.3, phSat: 0.7, phHue: 170, phGray: 0.2, phSepia: 0, phBlend: "normal", phTint: "#0d2c3d", phTintAmt: 0.32, phDim: 0.38, phAlpha: 0.9 },
+      route: { phFit: "cover", phScale: 1.18, phBlur: 7, phBright: 1.02, phContrast: 1.06, phSat: 1.2, phHue: 0, phGray: 0, phSepia: 0.12, phBlend: "normal", phTint: "#12405e", phTintAmt: 0.16, phDim: 0.24, phAlpha: 0.96 },
+      vitrine: { phFit: "contain", phScale: 1, phBlur: 0, phBright: 1, phContrast: 1, phSat: 1, phHue: 0, phGray: 0, phSepia: 0, phBlend: "normal", phTint: "#0a2a3d", phTintAmt: 0, phDim: 0.54, phAlpha: 1 },
+      empreinte: { phFit: "cover", phScale: 1.3, phBlur: 1, phBright: 0.8, phContrast: 1.4, phSat: 0, phHue: 0, phGray: 1, phSepia: 0, phBlend: "luminosity", phTint: "#31d0ff", phTintAmt: 0.2, phDim: 0.44, phAlpha: 0.72 }
     };
     var p = all[name], k;
     if (!p) return;
     for (k in p) if (Object.prototype.hasOwnProperty.call(p, k)) OPT[k] = p[k];
-    OPT.phOn = true; photoKey = ""; saveOpts(); render();
+    if (photoImg) OPT.bgMode = "photo";
+    photoKey = ""; saveOpts(); render();
     toast("🎞 Préréglage « " + name + " » appliqué", "ok");
   }
 
@@ -677,23 +687,58 @@ var Backdrop = (function () {
       }
     }
   }
+
+  /* ── décor par défaut ── */
   function buildBg() {
-    var key = W + "x" + H + "|" + OPT.light.toFixed(2);
+    var solid = !seaAlive();
+    var key = W + "x" + H + "|" + keyOf(BG_KEYS) + "|" + OPT.light.toFixed(2) + "|" + (solid ? 1 : 0) + "|" + OPT.bgMode;
     if (bgC && bgKey === key) return;
     bgKey = key;
     bgC = document.createElement("canvas");
     bgC.width = Math.max(1, Math.round(W * dpr)); bgC.height = Math.max(1, Math.round(H * dpr));
     var c = bgC.getContext("2d");
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    var g = c.createLinearGradient(0, 0, W * 0.35, H);
-    g.addColorStop(0, "#061a28"); g.addColorStop(0.34, "#0a2a3d"); g.addColorStop(0.62, "#07202e"); g.addColorStop(1, "#030d15");
-    c.fillStyle = g; c.fillRect(0, 0, W, H);
-    [[W * 0.18, H * 0.16, "#0e4a63", 0.55], [W * 0.84, H * 0.24, "#123f5e", 0.48],
-     [W * 0.62, H * 0.9, "#0b3a44", 0.42], [W * 0.06, H * 0.78, "#132a4a", 0.4]].forEach(function (m) {
+    var hu = OPT.bgHue;
+    if (solid) {
+      var g = c.createLinearGradient(0, 0, W * 0.35, H);
+      g.addColorStop(0, hsl(hu + 12, 62, 9));
+      g.addColorStop(0.34, hsl(hu + 4, 58, 14));
+      g.addColorStop(0.66, hsl(hu - 8, 54, 10));
+      g.addColorStop(1, hsl(hu - 18, 60, 5));
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+    }
+    var mesh = [[W * 0.16, H * 0.14, hu + 16, 0.55], [W * 0.86, H * 0.22, hu - 26, 0.5],
+      [W * 0.6, H * 0.92, hu + 40, 0.44], [W * 0.04, H * 0.8, hu - 48, 0.4]];
+    mesh.forEach(function (m) {
       var rg = c.createRadialGradient(m[0], m[1], 0, m[0], m[1], Math.max(W, H) * m[3]);
-      rg.addColorStop(0, rgba(m[2], 0.55 * OPT.light)); rg.addColorStop(1, rgba(m[2], 0));
+      rg.addColorStop(0, hsl(m[2], 82, 52, (solid ? 0.4 : 0.22) * OPT.bgGlow * OPT.light));
+      rg.addColorStop(0.55, hsl(m[2], 78, 40, (solid ? 0.14 : 0.07) * OPT.bgGlow));
+      rg.addColorStop(1, hsl(m[2], 70, 30, 0));
       c.fillStyle = rg; c.fillRect(0, 0, W, H);
     });
+    var veil = OPT.bgMode === "photo" ? OPT.bgVeil * 0.5 : OPT.bgVeil;
+    if (veil > 0) {
+      var vg = c.createLinearGradient(0, 0, 0, H);
+      vg.addColorStop(0, "rgba(4,16,26," + (veil * 0.55).toFixed(3) + ")");
+      vg.addColorStop(0.5, "rgba(3,12,20," + (veil * 0.3).toFixed(3) + ")");
+      vg.addColorStop(1, "rgba(2,8,14," + (veil * 0.8).toFixed(3) + ")");
+      c.fillStyle = vg; c.fillRect(0, 0, W, H);
+    }
+  }
+  function drawRings(c, w, h) {
+    if (OPT.bgRings <= 0 || OPT.bgMode === "photo") return;
+    var cx = w * 0.5, cy = h * 0.62, n = 5, i;
+    c.save();
+    c.lineWidth = 1.2;
+    for (i = 0; i < n; i++) {
+      var f = (i / n + (OPT.motion ? (t * 0.035) % 1 : 0)) % 1;
+      var r = Math.min(w, h) * (0.18 + f * 0.85);
+      c.strokeStyle = hsl(OPT.bgHue + 20 + i * 12, 88, 66, (1 - f) * 0.16 * OPT.bgRings);
+      c.beginPath();
+      c.ellipse(cx, cy, r, r * 0.34, 0, 0, 6.2832);
+      c.stroke();
+    }
+    c.restore();
   }
   function drawVignette(c, w, h) {
     if (OPT.vignette <= 0) return;
@@ -720,12 +765,15 @@ var Backdrop = (function () {
   }
   function seedDust() {
     var i; dust = [];
-    for (i = 0; i < 46; i++) dust.push({ x: Math.random() * W, y: Math.random() * H, r: 0.7 + Math.random() * 2.6,
-      vx: (Math.random() - 0.5) * 9, vy: -(4 + Math.random() * 16), a: 0.06 + Math.random() * 0.22, ph: Math.random() * 6.283 });
+    for (i = 0; i < 52; i++) dust.push({ x: Math.random() * W, y: Math.random() * H, r: 0.7 + Math.random() * 2.8,
+      vx: (Math.random() - 0.5) * 9, vy: -(4 + Math.random() * 18), a: 0.06 + Math.random() * 0.24,
+      ph: Math.random() * 6.283, hu: OPT.bgHue + (Math.random() * 120 - 60) });
   }
   function compose(c, w, h, bob) {
     var e = engine();
+    if (bgC) c.drawImage(bgC, 0, 0, w, h);
     drawPhoto(c, w, h);
+    drawRings(c, w, h);
     if (!e) return;
     buildLogo(e); buildScene(e);
     var accent = accentOf(e.brand), pulse = 0.5 + 0.5 * Math.sin(t * 0.55);
@@ -760,17 +808,18 @@ var Backdrop = (function () {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     buildBg();
-    if (bgC) ctx.drawImage(bgC, 0, 0, W, H);
     compose(ctx, W, H, OPT.motion ? Math.sin(t * 0.7) * 3 : 0);
+    var amt = OPT.bgMode === "photo" ? OPT.bgDust * 0.5 : OPT.bgDust;
     for (i = 0; i < dust.length; i++) {
       p = dust[i];
+      if (amt <= 0) break;
       if (OPT.motion) {
         p.x += (p.vx + Math.sin(t * 0.6 + p.ph) * 6) * dt; p.y += p.vy * dt;
         if (p.y < -12) { p.y = H + 10; p.x = Math.random() * W; }
         if (p.x < -12) p.x = W + 10;
         if (p.x > W + 12) p.x = -10;
       }
-      ctx.fillStyle = "rgba(190,235,255," + (p.a * (0.5 + 0.5 * Math.sin(t * 1.2 + p.ph))).toFixed(3) + ")";
+      ctx.fillStyle = hsl(p.hu, 90, 82, p.a * amt * (0.5 + 0.5 * Math.sin(t * 1.2 + p.ph)));
       ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.2832); ctx.fill();
     }
     drawVignette(ctx, W, H);
@@ -792,8 +841,9 @@ var Backdrop = (function () {
       }
       if (SW > 0) {
         sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        sctx.clearRect(0, 0, SW, SH);
-        if (bgC) sctx.drawImage(bgC, 0, 0, SW, SH);
+        sctx.fillStyle = "#04121f"; sctx.fillRect(0, 0, SW, SH);
+        var sea = document.getElementById("sea");
+        if (sea && sea.width > 0 && OPT.bgMode !== "photo") { try { sctx.drawImage(sea, 0, 0, SW, SH); } catch (e3) { } }
         compose(sctx, SW, SH, 0);
         drawVignette(sctx, SW, SH);
         if (OPT.guides) {
@@ -801,11 +851,11 @@ var Backdrop = (function () {
           for (gx = 0; gx < SW; gx += 40) { sctx.beginPath(); sctx.moveTo(gx, 0); sctx.lineTo(gx, SH); sctx.stroke(); }
           for (gy = 0; gy < SH; gy += 40) { sctx.beginPath(); sctx.moveTo(0, gy); sctx.lineTo(SW, gy); sctx.stroke(); }
         }
-        sctx.fillStyle = "rgba(4,14,22,.66)"; sctx.fillRect(0, SH - 26, SW, 26);
+        sctx.fillStyle = "rgba(4,14,22,.7)"; sctx.fillRect(0, SH - 26, SW, 26);
         sctx.fillStyle = "#a9cfe2"; sctx.font = "11px Arial,Helvetica,sans-serif"; sctx.textAlign = "left";
-        sctx.fillText("3/4 avant · lacet " + Math.round(OPT.yaw) + "° · site " + Math.round(OPT.pitch) + "° · " + OPT.dist.toFixed(1) + " m · " + stats.quads + " faces", 10, SH - 9);
+        sctx.fillText((OPT.bgMode === "photo" ? "photo admin" : "décor défaut") + " · lacet " + Math.round(OPT.yaw) + "° · " + OPT.dist.toFixed(1) + " m · " + stats.quads + " faces", 10, SH - 9);
         sctx.textAlign = "right";
-        sctx.fillText(photoImg && isAdmin() && OPT.phOn ? "photo active · glisser : orbiter · molette : zoom" : "glisser : orbiter · molette : zoom", SW - 10, SH - 9);
+        sctx.fillText("glisser : orbiter · molette : zoom", SW - 10, SH - 9);
         sctx.textAlign = "left";
       }
     }
@@ -814,22 +864,28 @@ var Backdrop = (function () {
   function resize() {
     if (!cv) return;
     dpr = Math.min(window.devicePixelRatio || 1, OPT.quality >= 1 ? 1.75 : 1.15);
-    W = window.innerWidth; H = window.innerHeight;
+    W = window.innerWidth || document.documentElement.clientWidth || 360;
+    H = window.innerHeight || document.documentElement.clientHeight || 640;
     cv.width = Math.max(1, Math.round(W * dpr)); cv.height = Math.max(1, Math.round(H * dpr));
     cv.style.width = W + "px"; cv.style.height = H + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     bgKey = ""; vigKey = ""; buildBg(); seedDust();
   }
-  function applyVeil() {
+  function applyLayers() {
     var st = document.getElementById("bd-style");
     if (!st) { st = document.createElement("style"); st.id = "bd-style"; document.head.appendChild(st); }
-    var a = (1 - clamp(OPT.veil, 0, 0.62) * 0.78).toFixed(3);
+    var a = (1 - clamp(OPT.veil, 0, 0.62) * 0.72).toFixed(3);
     st.textContent =
-      "#sea{position:fixed;inset:0;z-index:-1}" +
-      "#bd{position:fixed;inset:0;z-index:0;pointer-events:none;transition:opacity .3s}" +
-      "#app{position:relative;z-index:2}" +
+      "html,body{background:#04121f!important}" +
+      "#sea{position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;z-index:0!important;pointer-events:none!important}" +
+      "#bd{position:fixed!important;top:0!important;left:0!important;z-index:1!important;pointer-events:none!important;transition:opacity .3s}" +
+      "#grain{position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;z-index:3!important;pointer-events:none!important}" +
+      "#app{position:relative!important;z-index:4!important}" +
+      "#boot{z-index:200!important}#diag{z-index:200!important}" +
+      "#scrim{z-index:150!important}.drawer{z-index:160!important}#toasts{z-index:300!important}" +
       "#app .card{background:rgba(8,26,38," + a + ")!important;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}" +
       "#app .card.hero{background:linear-gradient(135deg,rgba(10,36,52," + a + "),rgba(6,22,34," + a + "))!important}" +
+      "#app .fiche{background:rgba(8,26,38," + a + ")!important}" +
       "#bd-panel .scroll::-webkit-scrollbar{width:10px;height:10px}" +
       "#bd-panel .scroll::-webkit-scrollbar-track{background:#07202c;border-radius:8px}" +
       "#bd-panel .scroll::-webkit-scrollbar-thumb{background:linear-gradient(#31d0ff,#12e3b2);border-radius:8px;border:2px solid #07202c}" +
@@ -837,7 +893,9 @@ var Backdrop = (function () {
       "#bd-panel .scroll{scrollbar-color:#31d0ff #07202c;scrollbar-width:thin}" +
       "#bd-stage{display:block;width:100%;border-radius:12px;border:1px solid #1d5573;cursor:grab;touch-action:none}" +
       "#bd-stage.drag{cursor:grabbing}" +
-      "#bd-case{display:flex;gap:.8rem;flex-wrap:wrap;align-items:stretch;border:2px dashed #2a6f92;border-radius:16px;padding:.85rem;margin-top:.7rem;background:linear-gradient(135deg,rgba(10,36,52,.6),rgba(6,22,34,.6));transition:border-color .18s,background .18s,box-shadow .18s}" +
+      "#bd-src{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}" +
+      "#bd-src button{flex:1;min-width:150px}" +
+      "#bd-case{display:flex;gap:.8rem;flex-wrap:wrap;align-items:flex-start;border:2px dashed #2a6f92;border-radius:16px;padding:.85rem;margin-top:.7rem;background:linear-gradient(135deg,rgba(10,36,52,.62),rgba(6,22,34,.62));transition:border-color .18s,background .18s,box-shadow .18s}" +
       "#bd-case.over{border-color:#9dff3d;background:linear-gradient(135deg,rgba(18,227,178,.18),rgba(49,208,255,.14));box-shadow:0 0 0 3px rgba(157,255,61,.18)}" +
       "#bd-case.busy{border-color:#ffb020}" +
       "#bd-case.flash{border-color:#ff4fa3;box-shadow:0 0 0 4px rgba(255,79,163,.22)}" +
@@ -846,29 +904,30 @@ var Backdrop = (function () {
       "#bd-case label.file{display:block;font-size:.72rem;letter-spacing:.04em;text-transform:uppercase;color:#8fb6c9;margin:.35rem 0 .2rem}" +
       "#bd-case input[type=file]{display:block;width:100%;max-width:340px;font-size:.78rem;color:#cfe4f0;background:#0b2b3b;border:1px solid #1d5573;border-radius:9px;padding:.35rem}" +
       "#bd-case input[type=file]::file-selector-button{background:linear-gradient(#31d0ff,#1a8fb8);color:#04121f;border:0;border-radius:7px;padding:.32rem .6rem;margin-right:.5rem;font-weight:700;cursor:pointer}" +
-      "#bd-dz{position:fixed;inset:0;z-index:90;pointer-events:none;display:none;align-items:center;justify-content:center;background:rgba(3,14,22,.72);backdrop-filter:blur(4px)}" +
+      "#bd-dz{position:fixed;top:0;left:0;width:100%;height:100%;z-index:290;pointer-events:none;display:none;align-items:center;justify-content:center;background:rgba(3,14,22,.74)}" +
       "#bd-dz.on{display:flex}" +
-      "#bd-dz div{border:3px dashed #9dff3d;border-radius:22px;padding:2rem 2.6rem;text-align:center;color:#e6f4fb;font-size:1.05rem;background:rgba(8,32,44,.85)}";
+      "#bd-dz div{border:3px dashed #9dff3d;border-radius:22px;padding:2rem 2.6rem;text-align:center;color:#e6f4fb;font-size:1.05rem;background:rgba(8,32,44,.9)}";
   }
   function start() {
     if (ready) return;
     cv = document.getElementById("bd");
-    if (!cv) { cv = document.createElement("canvas"); cv.id = "bd"; cv.setAttribute("aria-hidden", "true"); document.body.insertBefore(cv, document.body.firstChild); }
+    if (!cv) { cv = document.createElement("canvas"); cv.id = "bd"; cv.setAttribute("aria-hidden", "true"); document.body.appendChild(cv); }
     ctx = cv.getContext("2d");
     if (!ctx) return;
     ready = true;
-    applyVeil(); buildGrain(); resize();
+    applyLayers(); buildGrain(); resize();
     window.addEventListener("resize", resize);
+    window.addEventListener("orientationchange", function () { setTimeout(resize, 220); });
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) { running = false; cancelAnimationFrame(raf); }
-      else if (!running) { running = true; last = 0; raf = requestAnimationFrame(frame); }
+      else if (!running) { running = true; last = 0; resize(); raf = requestAnimationFrame(frame); }
     });
     running = true; last = 0; raf = requestAnimationFrame(frame);
   }
 
   /* ── panneau ── */
   function unitOf(k) {
-    if (k === "yaw" || k === "pitch" || k === "lightAngle" || k === "phRot" || k === "phHue") return "°";
+    if (k === "yaw" || k === "pitch" || k === "lightAngle" || k === "phRot" || k === "phHue" || k === "bgHue") return "°";
     if (k === "ride") return " mm";
     if (k === "dist") return " m";
     if (k === "blur" || k === "phBlur") return " px";
@@ -891,30 +950,37 @@ var Backdrop = (function () {
   }
   function caseHTML() {
     var adm = isAdmin(), h = [];
+    h.push('<div id="bd-src">');
+    h.push('<button class="btn sm ' + (OPT.bgMode === "defaut" ? "" : "ghost") + '" data-bd-m="defaut">🌊 Fond par défaut</button>');
+    h.push('<button class="btn sm ' + (OPT.bgMode === "photo" ? "" : "ghost") + '" data-bd-m="photo" ' + (adm && photoImg ? "" : "disabled") + '>🖼 Photo administrateur</button>');
+    h.push('</div>');
     h.push('<div id="bd-case" class="' + (photoBusy ? "busy" : "") + '">');
     h.push('<div id="bd-slot">' + (photoImg ? '<img id="bd-thumb" alt="aperçu de la photo de fond" src="' + photoImg.src + '">' : "＋") + '</div>');
     h.push('<div style="flex:1;min-width:230px">');
     h.push('<div class="row"><b style="font-size:.95rem">Case photo — fond d\'écran</b><div class="sp"></div>');
     if (!adm) h.push('<span class="pill off">administrateur requis</span>');
     else if (photoBusy) h.push('<span class="pill">import…</span>');
-    else if (photoImg && OPT.phOn) h.push('<span class="pill on">affichée</span>');
-    else if (photoImg) h.push('<span class="pill">en pause</span>');
+    else if (photoActive()) h.push('<span class="pill on">affichée</span>');
+    else if (photoImg) h.push('<span class="pill">chargée, non affichée</span>');
     else h.push('<span class="pill">vide</span>');
     h.push('</div>');
     if (!adm) {
-      h.push('<p class="mut" style="margin-top:.35rem">La session consultation ne peut ni importer, ni modifier, ni conserver une photo de fond. Le décor studio et le véhicule restent affichés.</p>');
+      h.push('<p class="mut" style="margin-top:.35rem">La session consultation utilise le fond par défaut. Seul l\'administrateur peut charger, modifier ou conserver une photo de fond.</p>');
     } else {
       h.push('<label class="file" for="bd-file">Choisir une photo sur l\'appareil</label>');
       h.push('<input type="file" id="bd-file" accept="image/*">');
       h.push('<label class="file" for="bd-cam">Ou prendre une photo</label>');
       h.push('<input type="file" id="bd-cam" accept="image/*" capture="environment">');
       h.push('<div class="row" style="margin-top:.5rem">');
-      h.push('<label class="row" style="margin:0;gap:.4rem;text-transform:none;letter-spacing:0;font-size:.82rem;color:var(--ink2)"><input type="checkbox" data-bd="phOn" ' + (OPT.phOn ? "checked" : "") + '> Afficher la photo en fond</label>');
+      if (photoImg) {
+        h.push('<button class="btn sm ' + (OPT.bgMode === "photo" ? "ok" : "") + '" data-bd-m="photo">✓ Utiliser cette photo</button>');
+        h.push('<button class="btn sm bad" data-bd-a="drop">🗑 Retirer</button>');
+      }
       h.push('<div class="sp"></div>');
-      if (photoImg) h.push('<button class="btn sm bad" data-bd-a="drop">🗑 Retirer</button>');
+      if (photoMeta) h.push('<span class="tiny">' + esc(photoMeta.name) + ' · ' + photoMeta.w + '×' + photoMeta.h + '</span>');
       h.push('</div>');
-      h.push('<p class="tiny" style="margin-top:.4rem">Glissez-déposez une image sur cette case — ou n\'importe où dans la page. JPG, PNG, WebP · 24 Mo max · redimensionnée à 2560 px, conservée uniquement sur cet appareil.</p>');
-      if (photoMeta) h.push('<p class="tiny" style="color:#8fb6c9">' + esc(photoMeta.name) + ' · ' + photoMeta.w + '×' + photoMeta.h + ' px</p>');
+      h.push('<p class="tiny" style="margin-top:.4rem">Glissez-déposez une image sur cette case, ou n\'importe où dans la page. JPG, PNG, WebP · 24 Mo max · ramenée à 1920 px, conservée uniquement sur cet appareil.</p>');
+      if (!photoImg) h.push('<p class="tiny" style="color:#ffb020;margin-top:.3rem">Aucune photo chargée : le fond par défaut reste actif.</p>');
     }
     h.push('</div></div>');
     return h.join("");
@@ -922,33 +988,34 @@ var Backdrop = (function () {
   function panelHTML() {
     var e = engine(), P = e ? profileOf(e) : null, h = [];
     h.push('<div class="card" id="bd-panel" style="border-color:#ff4fa3">');
-    h.push('<div class="row"><h2>🎬 Fond d\'écran — case photo &amp; véhicule 3/4 avant</h2><div class="sp"></div>');
+    h.push('<div class="row"><h2>🎬 Fond d\'écran</h2><div class="sp"></div>');
+    h.push('<span class="pill ' + (OPT.bgMode === "photo" ? "admin" : "on") + '">' + (OPT.bgMode === "photo" ? "photo administrateur" : "décor par défaut") + '</span>');
     if (e) {
       h.push('<span class="tag c">' + esc(e.brandName + " " + e.modelName) + '</span>');
       h.push('<span class="tag a">' + esc(e.label) + ' · ' + e.hp + ' ch</span>');
       h.push('<span class="tag g">' + esc(P.gen) + '</span>');
     }
-    h.push('<span class="pill on" id="bd-state">scène active</span></div>');
+    h.push('<span class="pill" id="bd-state">scène</span></div>');
     h.push(caseHTML());
-    if (isAdmin()) {
+    if (isAdmin() && photoImg) {
       h.push('<div class="row" style="margin-top:.6rem">');
       [["studio", "Studio"], ["nuit", "Nuit"], ["atelier", "Atelier"], ["route", "Route"], ["vitrine", "Vitrine"], ["empreinte", "Empreinte"]].forEach(function (p) {
         h.push('<button class="btn sm ghost" data-bd-p="' + p[0] + '">' + p[1] + '</button>');
       });
       h.push('</div>');
       h.push('<div class="seadock" style="margin-top:.6rem">');
-      h.push(sel("phFit", "Cadrage", [["cover", "Couvrir"], ["contain", "Contenir"], ["stretch", "Étirer"], ["tile", "Mosaïque"]]));
-      h.push(rng("phScale", "Échelle", 0.4, 3, 0.02));
-      h.push(rng("phX", "Position horizontale", 0, 1, 0.01));
-      h.push(rng("phY", "Position verticale", 0, 1, 0.01));
-      h.push(rng("phRot", "Rotation", -180, 180, 1));
+      h.push(sel("phFit", "Cadrage photo", [["cover", "Couvrir"], ["contain", "Contenir"], ["stretch", "Étirer"], ["tile", "Mosaïque"]]));
+      h.push(rng("phScale", "Échelle photo", 0.4, 3, 0.02));
+      h.push(rng("phX", "Photo horizontale", 0, 1, 0.01));
+      h.push(rng("phY", "Photo verticale", 0, 1, 0.01));
+      h.push(rng("phRot", "Rotation photo", -180, 180, 1));
       h.push(chk("phFlip", "Miroir horizontal"));
-      h.push(rng("phAlpha", "Opacité", 0, 1, 0.02));
-      h.push(rng("phBlur", "Flou", 0, 24, 0.5));
-      h.push(rng("phBright", "Luminosité", 0.2, 2, 0.02));
-      h.push(rng("phContrast", "Contraste", 0.3, 2.2, 0.02));
-      h.push(rng("phSat", "Saturation", 0, 2.5, 0.05));
-      h.push(rng("phHue", "Rotation de teinte", 0, 360, 2));
+      h.push(rng("phAlpha", "Opacité photo", 0, 1, 0.02));
+      h.push(rng("phBlur", "Flou photo", 0, 24, 0.5));
+      h.push(rng("phBright", "Luminosité photo", 0.2, 2, 0.02));
+      h.push(rng("phContrast", "Contraste photo", 0.3, 2.2, 0.02));
+      h.push(rng("phSat", "Saturation photo", 0, 2.5, 0.05));
+      h.push(rng("phHue", "Teinte photo", 0, 360, 2));
       h.push(rng("phGray", "Noir et blanc", 0, 1, 0.05));
       h.push(rng("phSepia", "Sépia", 0, 1, 0.05));
       h.push(sel("phBlend", "Fusion avec le décor", [["normal", "Normale"], ["multiply", "Multiplier"], ["screen", "Écran"], ["overlay", "Incrustation"], ["soft-light", "Lumière douce"], ["luminosity", "Luminosité"], ["color", "Couleur"]]));
@@ -960,6 +1027,19 @@ var Backdrop = (function () {
       h.push(rng("phZoom", "Amplitude du zoom", 0, 0.4, 0.01));
       h.push('</div>');
     }
+    h.push('<h3 style="margin-top:.9rem">🌊 Décor par défaut &amp; atmosphère</h3>');
+    h.push('<div class="seadock" style="margin-top:.5rem">');
+    h.push(rng("bgHue", "Teinte du décor", 150, 260, 1));
+    h.push(rng("bgGlow", "Halos du décor", 0, 1.6, 0.05));
+    h.push(rng("bgRings", "Anneaux d'énergie", 0, 1.5, 0.05));
+    h.push(rng("bgDust", "Poussière lumineuse", 0, 1.5, 0.05));
+    h.push(rng("bgVeil", "Voile du décor", 0, 0.9, 0.02));
+    h.push(rng("veil", "Transparence des cartes", 0, 0.62, 0.02));
+    h.push(rng("grain", "Grain argentique", 0, 1, 0.05));
+    h.push(rng("vignette", "Vignettage", 0, 0.95, 0.05));
+    h.push(sel("quality", "Qualité de rendu", [["1", "Haute"], ["0.6", "Éco"]]));
+    h.push(chk("motion", "Animation générale"));
+    h.push('</div>');
     h.push('<h3 style="margin-top:.9rem">🚗 Véhicule en trois-quarts avant</h3>');
     h.push('<div style="margin-top:.5rem"><canvas id="bd-stage"></canvas></div>');
     h.push('<div class="seadock" style="margin-top:.6rem">');
@@ -982,21 +1062,16 @@ var Backdrop = (function () {
     h.push(rng("logoY", "Emblème vertical", 0, 1, 0.02));
     h.push(sel("logoStyle", "Rendu emblème", [["chrome", "Chrome relief"], ["neon", "Néon"], ["wire", "Filigrane"]]));
     h.push(rng("blur", "Profondeur de champ", 0, 12, 0.5));
-    h.push(rng("grain", "Grain argentique", 0, 1, 0.05));
-    h.push(rng("vignette", "Vignettage", 0, 0.95, 0.05));
-    h.push(rng("veil", "Voile interface", 0, 0.62, 0.02));
-    h.push(sel("quality", "Qualité de rendu", [["1", "Haute"], ["0.6", "Éco"]]));
     h.push(chk("refl", "Reflet au sol"));
     h.push(chk("guides", "Grille & arêtes"));
     h.push(chk("ghost", "Carrosserie fantôme"));
-    h.push(chk("motion", "Animation générale"));
     h.push('</div>');
     h.push('<div class="row" style="margin-top:.7rem">');
     h.push('<button class="btn sm ghost" data-bd-a="reset">↺ Défaut</button>');
     h.push('<button class="btn sm ghost" data-bd-a="random">🎲 Aléatoire</button>');
     h.push('<button class="btn sm ghost" data-bd-a="front">📐 3/4 avant</button>');
     if (isAdmin()) h.push('<button class="btn sm" data-bd-a="png">🖼 Exporter le fond</button>');
-    h.push('<button class="btn sm ghost" data-bd-a="test">🧪 Tester la scène</button>');
+    h.push('<button class="btn sm ghost" data-bd-a="test">🧪 Tester le fond</button>');
     h.push('<div class="sp"></div><button class="btn sm bad" data-bd-a="hide">👁 Masquer</button>');
     h.push('</div>');
     h.push('<div id="bd-test" class="scroll" style="margin-top:.6rem;max-height:26vh"></div>');
@@ -1012,7 +1087,7 @@ var Backdrop = (function () {
     }
     o = document.getElementById("bo-paint"); if (o) o.textContent = paintOf(e);
     o = document.getElementById("bd-state");
-    if (o) o.textContent = stats.quads + " faces · " + stats.ms + " ms" + (photoImg && isAdmin() ? " · photo " + stats.photoMs + " ms" : "");
+    if (o) o.textContent = stats.quads + " faces · " + stats.ms + " ms" + (photoActive() ? " · photo " + stats.photoMs + " ms" : "");
     var th = document.getElementById("bd-thumb");
     if (th && photoImg && th.getAttribute("src") !== photoImg.src) th.setAttribute("src", photoImg.src);
   }
@@ -1065,9 +1140,7 @@ var Backdrop = (function () {
     ["dragenter", "dragover"].forEach(function (n) {
       box.addEventListener(n, function (ev) { ev.preventDefault(); ev.stopPropagation(); box.classList.add("over"); });
     });
-    ["dragleave", "dragend"].forEach(function (n) {
-      box.addEventListener(n, function () { box.classList.remove("over"); });
-    });
+    ["dragleave", "dragend"].forEach(function (n) { box.addEventListener(n, function () { box.classList.remove("over"); }); });
     box.addEventListener("drop", function (ev) {
       ev.preventDefault(); ev.stopPropagation();
       box.classList.remove("over"); hideDz();
@@ -1087,33 +1160,27 @@ var Backdrop = (function () {
   }
   function hideDz() { dragDepth = 0; var d = document.getElementById("bd-dz"); if (d) d.classList.remove("on"); }
   function bindGlobalDrop() {
-    window.addEventListener("dragenter", function (ev) {
-      if (!isAdmin()) return;
+    function hasFiles(ev) {
       var dt = ev.dataTransfer;
-      if (!dt || !dt.types || Array.prototype.indexOf.call(dt.types, "Files") < 0) return;
-      dragDepth++; dz().classList.add("on");
-    });
-    window.addEventListener("dragover", function (ev) {
-      if (!isAdmin()) return;
-      var dt = ev.dataTransfer;
-      if (!dt || !dt.types || Array.prototype.indexOf.call(dt.types, "Files") < 0) return;
-      ev.preventDefault();
-    });
+      if (!dt || !dt.types) return false;
+      return Array.prototype.indexOf.call(dt.types, "Files") >= 0;
+    }
+    window.addEventListener("dragenter", function (ev) { if (isAdmin() && hasFiles(ev)) { dragDepth++; dz().classList.add("on"); } });
+    window.addEventListener("dragover", function (ev) { if (isAdmin() && hasFiles(ev)) ev.preventDefault(); });
     window.addEventListener("dragleave", function () { if (dragDepth > 0) dragDepth--; if (dragDepth <= 0) hideDz(); });
     window.addEventListener("drop", function (ev) {
       if (!isAdmin()) { hideDz(); return; }
       var dt = ev.dataTransfer;
       if (!dt || !dt.files || !dt.files.length) { hideDz(); return; }
       if (ev.target && ev.target.closest && ev.target.closest("#drop")) { hideDz(); return; }
-      ev.preventDefault(); hideDz();
-      acceptFile(dt.files[0]);
+      ev.preventDefault(); hideDz(); acceptFile(dt.files[0]);
     });
   }
   function jumpPill() {
     var top = document.querySelector("#app .top");
     if (!top || top.querySelector("[data-bd-jump]")) return;
     var brand = top.querySelector(".brand");
-    var html = '<button class="btn sm ghost" data-bd-jump title="Case photo de fond" style="white-space:nowrap">🖼 Photo</button>';
+    var html = '<button class="btn sm ghost" data-bd-jump title="Fond d\'écran" style="white-space:nowrap">🎬 Fond</button>';
     if (brand) brand.insertAdjacentHTML("afterend", html);
     else top.insertAdjacentHTML("afterbegin", html);
   }
@@ -1127,21 +1194,27 @@ var Backdrop = (function () {
     if (old && old.parentNode) old.parentNode.replaceChild(w.firstChild, old);
     else main.insertBefore(w.firstChild, main.firstChild);
     bindStage(); bindCase(); jumpPill(); syncOutputs();
-    requestAnimationFrame(function () {
-      var m = document.querySelector("#app main"), p = document.getElementById("bd-panel");
-      if (m && p && m.firstChild !== p) m.insertBefore(p, m.firstChild);
-    });
   }
   function mount() {
     if (!window.App || !window.Session || !Session.get()) return;
-    if (!document.querySelector("#app main")) return;
-    if (!document.getElementById("bd-panel")) render();
-    else { jumpPill(); syncOutputs(); }
+    var main = document.querySelector("#app main");
+    if (!main) return;
+    if (!document.getElementById("bd-panel")) { render(); return; }
+    var p = document.getElementById("bd-panel");
+    if (main.firstChild !== p) main.insertBefore(p, main.firstChild);
+    jumpPill(); syncOutputs();
   }
   function exportPNG() {
     if (!isAdmin()) { toast("🔒 Export réservé à l'administrateur", "bad"); return; }
     if (!cv) return;
-    var e = engine(), name = "fond-" + (e ? e.brand + "-" + String(e.modelName).replace(/\W+/g, "-") : "scene") + ".png";
+    var e = engine(), name = "fond-" + (OPT.bgMode === "photo" ? "photo-" : "defaut-") + (e ? e.brand + "-" + String(e.modelName).replace(/\W+/g, "-") : "scene") + ".png";
+    var out = document.createElement("canvas");
+    out.width = cv.width; out.height = cv.height;
+    var oc = out.getContext("2d");
+    oc.fillStyle = "#04121f"; oc.fillRect(0, 0, out.width, out.height);
+    var sea = document.getElementById("sea");
+    if (sea && sea.width > 0 && OPT.bgMode !== "photo") { try { oc.drawImage(sea, 0, 0, out.width, out.height); } catch (er) { } }
+    oc.drawImage(cv, 0, 0);
     function save(href) {
       var a = document.createElement("a");
       a.href = href; a.download = name;
@@ -1149,26 +1222,32 @@ var Backdrop = (function () {
       setTimeout(function () { a.remove(); }, 700);
       toast("🖼 Fond exporté en PNG", "ok");
     }
-    if (cv.toBlob) cv.toBlob(function (b) {
-      if (!b) { save(cv.toDataURL("image/png")); return; }
+    if (out.toBlob) out.toBlob(function (b) {
+      if (!b) { save(out.toDataURL("image/png")); return; }
       var u = URL.createObjectURL(b); save(u);
-      setTimeout(function () { URL.revokeObjectURL(u); }, 1200);
+      setTimeout(function () { URL.revokeObjectURL(u); }, 1400);
     }, "image/png");
-    else save(cv.toDataURL("image/png"));
+    else save(out.toDataURL("image/png"));
   }
   function selfTest() {
     var host = document.getElementById("bd-test"), e = engine(), out = [], bad = 0, checks = [];
-    checks.push(["canvas dimensionné", !!(cv && cv.width > 0 && cv.height > 0)]);
+    checks.push(["canvas de fond dimensionné", !!(cv && cv.width > 0 && cv.height > 0)]);
+    checks.push(["canvas plein écran", !!(cv && Math.abs(cv.clientWidth - W) < 3 && Math.abs(cv.clientHeight - H) < 3)]);
     checks.push(["boucle unique active", running && raf > 0]);
     checks.push(["décor compilé", !!bgC]);
     checks.push(["grain compilé", !!grainC]);
     checks.push(["vignettage composé", OPT.vignette > 0 ? !!vigC : true]);
     checks.push(["poussière initialisée", dust.length > 0]);
     checks.push(["vitrine interactive", !!(stage && sctx && SW > 0)]);
-    checks.push(["case photo en tête d'écran", (function () {
+    checks.push(["panneau en tête d'écran", (function () {
       var m = document.querySelector("#app main"), p = document.getElementById("bd-panel");
-      return !!(m && p && m.firstChild === p && document.getElementById("bd-case"));
+      return !!(m && p && m.firstChild === p);
     })()]);
+    checks.push(["sélecteur de source présent", !!document.getElementById("bd-src")]);
+    checks.push(["source cohérente", OPT.bgMode === "defaut" || (isAdmin() && !!photoImg)]);
+    var bdz = cv ? getComputedStyle(cv).zIndex : "";
+    var appz = (function () { var a = document.getElementById("app"); return a ? getComputedStyle(a).zIndex : ""; })();
+    checks.push(["couches ordonnées (fond sous l'interface)", Number(bdz) >= 0 && Number(appz) > Number(bdz)]);
     if (isAdmin()) {
       checks.push(["champ fichier visible", !!document.getElementById("bd-file")]);
       checks.push(["champ appareil photo visible", !!document.getElementById("bd-cam")]);
@@ -1182,7 +1261,9 @@ var Backdrop = (function () {
         checks.push(["reconstruction au réglage", photoKey !== k0]);
         OPT.phBright = b0; buildPhoto();
       }
-    } else checks.push(["photo verrouillée en consultation", !document.getElementById("bd-file")]);
+    } else {
+      checks.push(["photo verrouillée en consultation", !document.getElementById("bd-file") && OPT.bgMode === "defaut"]);
+    }
     if (e) {
       var geo = buildGeo(e);
       checks.push(["carrosserie loftée", geo.st.length >= 10 && geo.st[0].pts.length === 16]);
@@ -1198,16 +1279,20 @@ var Backdrop = (function () {
     }
     checks.forEach(function (c) { if (!c[1]) bad++; out.push({ k: c[0], ok: c[1] }); });
     if (host) {
-      host.innerHTML = '<div class="card" style="margin:0"><h3>🧪 Auto-test — ' + (checks.length - bad) + '/' + checks.length + ' conformes</h3>' +
+      host.innerHTML = '<div class="card" style="margin:0"><h3>🧪 Auto-test du fond — ' + (checks.length - bad) + '/' + checks.length + ' conformes</h3>' +
         out.map(function (o) {
           return '<div class="dr ' + (o.ok ? "ok" : "fail") + '"><span class="di">' + (o.ok ? "✓" : "✕") + '</span><div class="dc"><div class="dm">' + esc(o.k) + '</div></div></div>';
         }).join("") +
-        '<p class="tiny" style="margin-top:.4rem">' + stats.quads + ' faces · ' + stats.wheels + ' roues · scène ' + stats.ms + ' ms · photo ' + stats.photoMs + ' ms</p></div>';
+        '<p class="tiny" style="margin-top:.4rem">source ' + esc(OPT.bgMode) + ' · ' + stats.quads + ' faces · scène ' + stats.ms + ' ms · photo ' + stats.photoMs + ' ms · cascade ' + (seaAlive() ? "active" : "absente (décor opaque de secours)") + '</p></div>';
     }
-    toast(bad ? "⚠ " + bad + " contrôle(s) en écart" : "✅ Case photo et scène conformes (" + checks.length + " contrôles)", bad ? "warn" : "ok");
+    toast(bad ? "⚠ " + bad + " contrôle(s) en écart" : "✅ Fond conforme (" + checks.length + " contrôles)", bad ? "warn" : "ok");
   }
   function randomize() {
     var keys = Object.keys(PAINT);
+    OPT.bgHue = 150 + Math.floor(Math.random() * 110);
+    OPT.bgGlow = Math.round((0.4 + Math.random() * 1.1) * 20) / 20;
+    OPT.bgRings = Math.round(Math.random() * 24) / 20;
+    OPT.bgDust = Math.round(Math.random() * 24) / 20;
     OPT.yaw = Math.round(10 + Math.random() * 60);
     OPT.pitch = Math.round(4 + Math.random() * 26);
     OPT.dist = Math.round((6 + Math.random() * 5) * 10) / 10;
@@ -1220,34 +1305,45 @@ var Backdrop = (function () {
     OPT.grain = Math.round(Math.random() * 16) / 20;
     OPT.vignette = Math.round(Math.random() * 16) / 20;
     OPT.paint = PAINT[keys[Math.floor(Math.random() * keys.length)]];
-    if (isAdmin() && photoImg) {
+    if (photoActive()) {
       OPT.phHue = Math.floor(Math.random() * 360);
       OPT.phSat = Math.round((0.5 + Math.random() * 1.4) * 20) / 20;
       OPT.phBlur = Math.round(Math.random() * 16) / 2;
       OPT.phTintAmt = Math.round(Math.random() * 16) / 20;
       OPT.phScale = Math.round((1 + Math.random() * 0.5) * 50) / 50;
-      photoKey = ""; saveOpts();
+      photoKey = "";
     }
-    vigKey = ""; render(); applyVeil();
+    bgKey = ""; vigKey = ""; seedDust(); saveOpts(); render(); applyLayers();
     toast("🎬 Composition aléatoire appliquée", "ok");
   }
   function reset() {
-    var k;
+    var k, had = photoImg;
     for (k in DEF) if (Object.prototype.hasOwnProperty.call(DEF, k)) OPT[k] = DEF[k];
-    photoKey = ""; vigKey = ""; saveOpts(); render(); applyVeil();
+    OPT.bgMode = had && isAdmin() ? "photo" : "defaut";
+    photoKey = ""; bgKey = ""; vigKey = ""; seedDust(); saveOpts(); render(); applyLayers();
     toast("↺ Réglages par défaut (photo conservée)", "ok");
   }
   function frontView() { OPT.yaw = 34; OPT.pitch = 13; OPT.dist = 8.2; syncControls(); toast("📐 Cadrage trois-quarts avant rétabli", "ok"); }
+  function setMode(m) {
+    if (m === "photo") {
+      if (!isAdmin()) { toast("🔒 Photo de fond réservée à l'administrateur", "bad"); return; }
+      if (!photoImg) { toast("Chargez d'abord une photo dans la case", "warn"); return; }
+      OPT.bgMode = "photo";
+    } else OPT.bgMode = "defaut";
+    bgKey = ""; saveOpts(); render();
+    toast(m === "photo" ? "🖼 Fond photo administrateur actif" : "🌊 Fond par défaut actif", "ok");
+  }
   function setOpt(k, el) {
     if (k.indexOf("ph") === 0 && !isAdmin()) return false;
     if (k === "paint" || k === "phTint") OPT[k] = el.value;
     else if (el.type === "checkbox") OPT[k] = el.checked;
     else if (el.tagName === "SELECT") OPT[k] = isNaN(+el.value) ? el.value : +el.value;
     else OPT[k] = parseFloat(el.value);
-    if (k === "veil") applyVeil();
+    if (k === "veil") applyLayers();
     if (k === "quality") resize();
     if (k === "vignette") vigKey = "";
-    if (k.indexOf("ph") === 0) saveOpts();
+    if (k.indexOf("bg") === 0) { bgKey = ""; if (k === "bgDust" || k === "bgHue") seedDust(); }
+    saveOpts();
     return true;
   }
   function attach() {
@@ -1258,23 +1354,25 @@ var Backdrop = (function () {
     var route = App.route.bind(App), repaint = App.repaint.bind(App);
     App.route = function () {
       route();
-      if (isAdmin() && !photoTried) { photoTried = true; restoreOpts(); restore(); }
-      mount();
+      if (!photoTried) { photoTried = true; restoreOpts(); if (isAdmin()) restore(); }
+      applyLayers(); mount();
     };
     App.repaint = function () { repaint(); mount(); };
     document.addEventListener("input", function (ev) {
       var el = ev.target.closest ? ev.target.closest("[data-bd]") : null;
       if (!el) return;
       if (!setOpt(el.getAttribute("data-bd"), el)) { toast("🔒 Réglages photo réservés à l'administrateur", "bad"); syncControls(); return; }
-      if (el.getAttribute("data-bd") === "phOn") render(); else syncOutputs();
+      syncOutputs();
     });
     document.addEventListener("change", function (ev) {
       var el = ev.target.closest ? ev.target.closest("[data-bd]") : null;
       if (!el) return;
       if (!setOpt(el.getAttribute("data-bd"), el)) return;
-      if (el.getAttribute("data-bd") === "phOn") render(); else syncOutputs();
+      syncOutputs();
     });
     document.addEventListener("click", function (ev) {
+      var md = ev.target.closest ? ev.target.closest("[data-bd-m]") : null;
+      if (md) { setMode(md.getAttribute("data-bd-m")); return; }
       var jp = ev.target.closest ? ev.target.closest("[data-bd-jump]") : null;
       if (jp) {
         var box = document.getElementById("bd-case");
@@ -1300,11 +1398,13 @@ var Backdrop = (function () {
       else if (a === "hide") {
         hidden = !hidden;
         if (cv) cv.style.opacity = hidden ? "0" : "1";
+        var sea = document.getElementById("sea");
+        if (sea) sea.style.opacity = hidden ? "0" : "1";
         el.textContent = hidden ? "👁 Afficher" : "👁 Masquer";
         toast(hidden ? "Fond masqué" : "Fond rétabli", "ok");
       }
     });
-    if (isAdmin() && !photoTried) { photoTried = true; restoreOpts(); restore(); }
+    if (!photoTried) { photoTried = true; restoreOpts(); if (isAdmin()) restore(); }
     mount();
   }
   (function wait() {
@@ -1315,11 +1415,11 @@ var Backdrop = (function () {
   return {
     OPT: OPT, start: start, attach: attach, mount: mount, render: render,
     exportPNG: exportPNG, selfTest: selfTest, profileOf: profileOf,
-    acceptFile: acceptFile, clearPhoto: clearPhoto, photoPreset: preset,
+    acceptFile: acceptFile, clearPhoto: clearPhoto, photoPreset: preset, setMode: setMode,
     stats: function () {
       return { w: W, h: H, dpr: dpr, dust: dust.length, scene: !!sceneC, logo: !!logoC, running: running,
-        quads: stats.quads, wheels: stats.wheels, ms: stats.ms,
-        photo: !!(photoImg && isAdmin() && OPT.phOn), photoMs: stats.photoMs, yaw: OPT.yaw, pitch: OPT.pitch };
+        quads: stats.quads, wheels: stats.wheels, ms: stats.ms, mode: OPT.bgMode,
+        photo: photoActive(), photoMs: stats.photoMs, yaw: OPT.yaw, pitch: OPT.pitch };
     }
   };
 })();
