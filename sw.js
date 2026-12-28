@@ -1,17 +1,17 @@
 "use strict";
 /* ══════════════════════════════════════════════════════════════════════
-   SERVICE WORKER — cache tk26-v29
+   SERVICE WORKER — cache tk26-v30
    · Network-first strict pour le code, les pages, le manifeste, la
      feuille de style et version.json : aucune version antérieure ne peut
      être exécutée.
    · À l'installation, tous les caches antérieurs sont détruits.
    · Message "skip" → activation immédiate de la version en attente.
    · Hors ligne : repli cache pour les assets, offline.html pour la
-     navigation. Fond par défaut, photo administrateur, véhicule 3/4
-     avant, emblèmes, catalogue 2006-2027, DTC, maintenance 250 000 km,
+     navigation. Scène GT3 RS repeinte, photo admin, vitrine 3/4 avant,
+     emblèmes, catalogue 2006-2027, DTC, maintenance 250 000 km,
      diagnostic photo, croquis VIN et cascade : 100 % locaux.
    ══════════════════════════════════════════════════════════════════════ */
-var CACHE = "tk26-v29";
+var CACHE = "tk26-v30";
 var BUILD = "5.14.0";
 var ASSETS = ["./", "./index.html", "./offline.html", "./manifest.json", "./version.json", "./css/style.css",
   "./js/update.js", "./js/boot.js", "./js/config.js", "./js/store.js", "./js/data.js",
