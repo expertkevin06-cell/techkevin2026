@@ -2,7 +2,9 @@
   "app": "TechKevin2026",
   "version": "5.14.0",
   "build": 5140,
-  "released": "2026-12-23",
+  "released": "2026-12-26",
+  "range": { "from": 2006, "to": 2027 },
+  "maintenanceHorizonKm": 250000,
   "core": [
     "js/update.js",
     "js/boot.js",
@@ -17,6 +19,9 @@
   ],
   "optional": [
     "js/catalog-plus.js",
+    "js/catalog-2006.js",
+    "js/dtc-plus.js",
+    "js/maintenance.js",
     "js/tech.js",
     "js/fluids.js",
     "js/specs.js",
@@ -25,6 +30,7 @@
     "js/photo.js",
     "js/badges.js",
     "js/vehicle.js",
+    "js/backdrop.js",
     "js/bus.js",
     "js/selftest.js"
   ],
@@ -32,7 +38,26 @@
     "updateOnLaunch": true,
     "passwordEveryLaunch": true,
     "roles": ["admin", "tier"],
-    "optionalModulesDegradeGracefully": true
+    "optionalModulesDegradeGracefully": true,
+    "adminOnlyBackgroundPhoto": true,
+    "noPlaintextCredentials": true
   },
-  "notes": "Les modules optionnels absents n'interrompent jamais le démarrage : ils sont journalisés en information. La version distante est lue depuis version.json, ou à défaut depuis le marqueur de build de la coquille servie."
+  "coverage": {
+    "brands": 78,
+    "models": 501,
+    "engines": 1592,
+    "thermalEngines": 1348,
+    "electricEngines": 244,
+    "documentedFaults": 77,
+    "maintenanceFamilies": 16,
+    "vinModelRules": 102,
+    "vinBrandPositions": 61,
+    "hvIsolationPoints": 39,
+    "organs": 29,
+    "quickMethods": 29,
+    "bodyProfiles": 20,
+    "modelSilhouettes": 219,
+    "paintPalettes": 62
+  },
+  "notes": "Contrôle de version à chaque ouverture depuis ce manifeste, ou à défaut depuis le marqueur de build de la coquille servie. Les modules optionnels absents ou invalides sont journalisés en information et n'interrompent jamais le démarrage ni la publication."
 }
